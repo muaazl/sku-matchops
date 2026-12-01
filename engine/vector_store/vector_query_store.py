@@ -724,13 +724,16 @@ class VectorQueryStore:
         score_threshold: float | None = None,
         limit: int = 10,
     ) -> list[dict[str, Any]]:
-        """Executes raw admin vector search (dense, sparse BM25 length-norm, or hybrid RRF)."""
+        """Executes raw admin vector search (dense, learned sparse, BM25 lexical, or hybrid RRF)."""
         query_filter = build_qdrant_filter(filters_json)
         dense_list = dense_vec.tolist() if hasattr(dense_vec, "tolist") else dense_vec
         final_limit = limit or 10
+        effective_mode = (mode or "dense").strip().lower()
 
-        if mode == "sparse":
+        if effective_mode == "lexical":
             bm25_vector = parse_sparse_dict(bm25_vec_dict or {})
+            if not bm25_vector.indices:
+                return []
             q_len = len(normalized_query.split())
             fetch_limit = max(final_limit * 3, 30)
             raw_points = self._retry(
@@ -765,7 +768,26 @@ class VectorQueryStore:
 
             scored_points.sort(key=lambda x: (x[0], 1 if x[1] else 0), reverse=True)
             points = [sp[2] for sp in scored_points[:final_limit]]
-        elif mode == "hybrid":
+        elif effective_mode == "sparse":
+            if not config.check_learned_sparse_enabled():
+                raise ValueError(
+                    f"Search mode 'sparse' is not supported by active embedding model '{config.EMBEDDING_MODEL}'."
+                )
+            sparse_vector = parse_sparse_dict(sparse_vec_dict or {})
+            if not sparse_vector.indices:
+                return []
+            points = self._retry(
+                "query_points (sparse collection search)",
+                self._get_client().query_points,
+                collection_name=collection_name,
+                query=sparse_vector,
+                using="sparse",
+                limit=final_limit,
+                query_filter=query_filter,
+                score_threshold=score_threshold,
+                with_payload=True,
+            ).points
+        elif effective_mode == "hybrid":
             bm25_vector = parse_sparse_dict(bm25_vec_dict or {})
             sparse_vector = parse_sparse_dict(sparse_vec_dict or {})
             prefetches = [Prefetch(query=dense_list, using="dense", limit=final_limit)]
@@ -783,7 +805,7 @@ class VectorQueryStore:
                 query_filter=query_filter,
                 with_payload=True,
             ).points
-        else:
+        elif effective_mode == "dense":
             points = self._retry(
                 "query_points (dense collection search)",
                 self._get_client().query_points,
@@ -795,6 +817,11 @@ class VectorQueryStore:
                 score_threshold=score_threshold,
                 with_payload=True,
             ).points
+        else:
+            raise ValueError(
+                f"Unsupported search mode '{effective_mode}'. "
+                "Expected one of: dense, sparse, lexical, hybrid."
+            )
 
         return [
             {"id": hit.id, "score": hit.score, "payload": order_payload_keys(hit.payload)}

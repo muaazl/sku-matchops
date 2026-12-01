@@ -42,12 +42,13 @@ def test_vector_store_lifecycle_and_alias_swapping(monkeypatch):
     assert info["points_count"] == 1200
 
 
-def test_ensure_collection_uses_embedding_dim_and_bm25_idf(monkeypatch):
+def test_ensure_collection_uses_embedding_dim_and_bm25_idf(monkeypatch, tmp_path):
     store = VectorStore.__new__(VectorStore)
     store.client = MagicMock()
     store._checked_collections = set()
     store.client.collection_exists.return_value = False
 
+    monkeypatch.setattr(config, "QDRANT_DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "check_learned_sparse_enabled", lambda: False)
     store.ensure_collection_ready("market_catalog")
 
@@ -65,6 +66,42 @@ def test_ensure_collection_uses_embedding_dim_and_bm25_idf(monkeypatch):
     assert kwargs_bge["sparse_vectors_config"]["bm25"].modifier == Modifier.IDF
     assert "sparse" in kwargs_bge["sparse_vectors_config"]
     assert kwargs_bge["sparse_vectors_config"]["sparse"].modifier is None
+
+
+def test_remote_qdrant_mode_never_deletes_local_storage_dirs(monkeypatch, tmp_path):
+    col_dir = tmp_path / "collections" / "market_catalog" / "0"
+    col_dir.mkdir(parents=True)
+    sentinel = col_dir / "segment.json"
+    sentinel.write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(config, "QDRANT_DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "QDRANT_URL", "http://localhost:6333")
+
+    store = VectorStore.__new__(VectorStore)
+    store.client = MagicMock()
+    store._checked_collections = set()
+    store.client.collection_exists.return_value = False
+
+    store.ensure_collection_ready("market_catalog")
+    store.delete_named_collection("market_catalog")
+    VectorStore.cleanup_local_collection_dir("market_catalog")
+
+    assert sentinel.exists()
+    assert not (tmp_path / ".deleted").exists()
+
+
+def test_embedded_qdrant_mode_cleans_local_collection_dir_when_url_unset(monkeypatch, tmp_path):
+    col_dir = tmp_path / "collections" / "orphaned_catalog" / "0"
+    col_dir.mkdir(parents=True)
+    (col_dir / "segment.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(config, "QDRANT_DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "QDRANT_URL", "")
+
+    VectorStore.cleanup_local_collection_dir("orphaned_catalog")
+
+    assert not (tmp_path / "collections" / "orphaned_catalog").exists()
+    assert (tmp_path / ".deleted").exists()
 
 
 def test_search_from_vectors_uses_2way_or_3way_rrf(monkeypatch):
@@ -208,7 +245,7 @@ def test_sanitize_catalog_payload_uses_fixed_lean_schema_and_order():
     }
 
 
-def test_search_collection_points_sparse_works_on_lean_payload_and_orders_keys():
+def test_search_collection_points_lexical_works_on_lean_payload_and_orders_keys():
     store = VectorStore.__new__(VectorStore)
     store.client = MagicMock()
     store._checked_collections = {"market_catalog"}
@@ -240,11 +277,12 @@ def test_search_collection_points_sparse_works_on_lean_payload_and_orders_keys()
         collection_name="market_catalog",
         dense_vec=[0.1, 0.2],
         bm25_vec_dict={"1": 1.0},
-        mode="sparse",
+        mode="lexical",
         normalized_query="anchor butter 200g",
         limit=10,
     )
 
+    assert store.client.query_points.call_args.kwargs["using"] == "bm25"
     assert [r["id"] for r in results] == ["id-1", "id-2"]
     assert list(results[0]["payload"].keys()) == [
         "db_uid",
@@ -254,3 +292,98 @@ def test_search_collection_points_sparse_works_on_lean_payload_and_orders_keys()
         "price",
         "basic_type",
     ]
+
+
+def test_search_collection_points_learned_sparse_queries_sparse_or_rejects_when_disabled(
+    monkeypatch,
+):
+    import pytest
+
+    store = VectorStore.__new__(VectorStore)
+    store.client = MagicMock()
+    store._checked_collections = {"market_catalog"}
+
+    p_sparse = MagicMock(
+        id="id-sparse-1",
+        score=3.4,
+        payload={"name": "Anchor Butter 200g", "db_uid": "anchor_butter_200g#occ_1"},
+    )
+    store.client.query_points.return_value = MagicMock(points=[p_sparse])
+
+    monkeypatch.setattr(config, "check_learned_sparse_enabled", lambda: True)
+    results = store.search_collection_points(
+        collection_name="market_catalog",
+        dense_vec=[0.1, 0.2],
+        sparse_vec_dict={"42": 1.75},
+        mode="sparse",
+        normalized_query="anchor butter 200g",
+        limit=5,
+    )
+    assert store.client.query_points.call_args.kwargs["using"] == "sparse"
+    assert results[0]["id"] == "id-sparse-1"
+
+    monkeypatch.setattr(config, "check_learned_sparse_enabled", lambda: False)
+    with pytest.raises(ValueError, match="not supported"):
+        store.search_collection_points(
+            collection_name="market_catalog",
+            dense_vec=[0.1, 0.2],
+            sparse_vec_dict={"42": 1.75},
+            mode="sparse",
+            normalized_query="anchor butter 200g",
+            limit=5,
+        )
+
+
+def test_vector_search_pipeline_lists_model_capabilities_and_validates_sparse_mode(monkeypatch):
+    import numpy as np
+    import pytest
+
+    from engine.pipelines import vector_search_pipeline
+
+    fake_vs = MagicMock()
+    fake_vs.list_collection_details.return_value = {
+        "collections": ["market_catalog"],
+        "details": {},
+    }
+    monkeypatch.setattr(vector_search_pipeline, "_create_vector_store_handle", lambda: fake_vs)
+
+    monkeypatch.setattr(config, "EMBEDDING_MODEL", "jinaai/jina-embeddings-v5-text-small")
+    monkeypatch.setattr(config, "check_learned_sparse_enabled", lambda: False)
+    jina_payload = vector_search_pipeline.list_vector_collections()
+    assert jina_payload["embedding_model"] == "jinaai/jina-embeddings-v5-text-small"
+    assert jina_payload["has_learned_sparse"] is False
+    assert jina_payload["supported_modes"] == ["dense", "lexical", "hybrid"]
+
+    with pytest.raises(ValueError, match="not supported"):
+        vector_search_pipeline.search_vector_collection(
+            collection_name="market_catalog",
+            query="milk",
+            mode="sparse",
+        )
+
+    monkeypatch.setattr(config, "EMBEDDING_MODEL", "BAAI/bge-m3")
+    monkeypatch.setattr(config, "check_learned_sparse_enabled", lambda: True)
+    bge_payload = vector_search_pipeline.list_vector_collections()
+    assert bge_payload["embedding_model"] == "BAAI/bge-m3"
+    assert bge_payload["has_learned_sparse"] is True
+    assert bge_payload["supported_modes"] == ["dense", "sparse", "lexical", "hybrid"]
+
+    fake_embed = MagicMock()
+    fake_embed.encode.return_value = {
+        "dense": [np.zeros(4, dtype=np.float32)],
+        "bm25": [{1: 0.8}],
+        "sparse": [{42: 1.5}],
+    }
+    monkeypatch.setattr(vector_search_pipeline, "_get_shared_models", lambda: (fake_embed, None))
+    fake_vs.search_collection_points.return_value = [{"id": "1", "score": 1.2, "payload": {}}]
+    res = vector_search_pipeline.search_vector_collection(
+        collection_name="market_catalog",
+        query="milk",
+        mode="lexical",
+        score_threshold=0.25,
+        has_score_threshold=True,
+        limit=5,
+    )
+    assert res == {"results": [{"id": "1", "score": 1.2, "payload": {}}]}
+    assert fake_vs.search_collection_points.call_args.kwargs["mode"] == "lexical"
+    assert fake_vs.search_collection_points.call_args.kwargs["score_threshold"] == 0.25

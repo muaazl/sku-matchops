@@ -16,5 +16,5 @@ def fetch_collection_detail(name: str) -> dict[str, Any]:
 
 
 def search_collection(name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Executes dense/sparse/hybrid vector search via the Engine gRPC gateway."""
+    """Executes dense/sparse/lexical/hybrid vector search via the Engine gRPC gateway."""
     return engine_gateway_service.search_vector_collection(name, payload)

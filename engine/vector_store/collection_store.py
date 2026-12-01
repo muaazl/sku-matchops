@@ -72,13 +72,21 @@ def inspect_schema_mismatch(info: Any) -> str | None:
     return None
 
 
-def cleanup_local_collection_dir(collection_name: str) -> None:
-    """Removes orphaned local collection storage folders when QDRANT_DATA_DIR exists."""
+def _resolve_embedded_qdrant_dir() -> Path | None:
+    """Returns QDRANT_DATA_DIR only when operating without a remote QDRANT_URL."""
+    if str(getattr(config, "QDRANT_URL", "") or "").strip():
+        return None
     qdir_raw = str(getattr(config, "QDRANT_DATA_DIR", "") or "").strip()
     if not qdir_raw:
-        return
+        return None
     qdir = Path(qdir_raw)
-    if not qdir.exists():
+    return qdir if qdir.exists() else None
+
+
+def cleanup_local_collection_dir(collection_name: str) -> None:
+    """Removes orphaned local collection storage folders only in embedded local mode."""
+    qdir = _resolve_embedded_qdrant_dir()
+    if qdir is None:
         return
     try:
         (qdir / ".deleted").mkdir(parents=True, exist_ok=True)
@@ -303,19 +311,10 @@ class QdrantCollectionStore:
             return {}
 
     def delete_named_collection(self, collection_name: str) -> None:
-        """Deletes a Qdrant collection by exact name and cleans up local storage folders."""
+        """Deletes a Qdrant collection by exact name and cleans up embedded local folders."""
         with QdrantClientManager._lock:
             self._get_checked_cache().discard(collection_name)
             QdrantClientManager._checked_collections.discard(collection_name)
-
-        qdir_raw = str(getattr(config, "QDRANT_DATA_DIR", "") or "").strip()
-        if qdir_raw:
-            qdir = Path(qdir_raw)
-            if qdir.exists():
-                try:
-                    (qdir / ".deleted").mkdir(parents=True, exist_ok=True)
-                except Exception:
-                    pass
 
         client = self._get_client()
         if self._retry("collection_exists", client.collection_exists, collection_name):

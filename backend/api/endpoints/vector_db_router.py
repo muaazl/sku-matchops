@@ -46,7 +46,7 @@ def get_vector_collection(name: str) -> dict[str, Any]:
 
 @router.post("/collections/{name}/search")
 def search_vector_collection(name: str, payload: VectorSearchRequest) -> dict[str, Any]:
-    """Executes dense, sparse, or hybrid vector similarity search via the ML Engine."""
+    """Executes dense, sparse, lexical, or hybrid vector similarity search via the ML Engine."""
     return _execute_vector_operation(
         vector_db_service.search_collection, name, payload.model_dump()
     )

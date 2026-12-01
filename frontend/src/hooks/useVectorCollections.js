@@ -1,41 +1,52 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
 import { getCollection, getCollections, searchCollection } from '../services/vectorDbApiService';
 import { runInteractiveAudit } from '../services/interactiveApiService';
 import { COLLECTION_DOMAINS } from '../utils/constants';
 import { transformAuditToVectorResults } from '../utils/auditUtils';
+import { parseCollectionVectorMetadata, resolveCollectionSearchModes } from '../utils/collectionUtils';
+
+const EMPTY_COLLECTIONS = [];
 
 async function fetchEnrichedCollections() {
   const data = await getCollections();
   const preloadedDetails = data.details && typeof data.details === 'object' ? data.details : null;
 
-  return Promise.all(
-    data.collections.map(async (name) => {
+  const collections = await Promise.all(
+    (data.collections || []).map(async (name) => {
       try {
         const info = preloadedDetails?.[name] ?? (await getCollection(name));
-        const size = info.config?.params?.vectors?.dense?.size || info.config?.params?.vectors?.size || 1024;
-        const rawDist =
-          info.config?.params?.vectors?.dense?.distance || info.config?.params?.vectors?.distance || 'Cosine';
-        const dist = typeof rawDist === 'string' ? rawDist : String(rawDist);
+        const vectorMeta = parseCollectionVectorMetadata(info);
         return {
           name,
           status: info.status || 'unknown',
           vectors_count: info.indexed_vectors_count ?? info.vectors_count ?? 0,
           points_count: info.points_count ?? 0,
           segments_count: info.segments_count ?? 0,
-          vector_size: size,
-          distance: dist,
+          vector_size: vectorMeta.vectorSize,
+          distance: vectorMeta.distance,
+          sparse_vectors: vectorMeta.sparseKeys,
+          has_sparse_schema: vectorMeta.hasSparseSchema,
+          has_bm25: vectorMeta.hasBm25,
+          has_learned_sparse: vectorMeta.hasLearnedSparse,
           disk_bytes: info.optimizer_status?.disk_bytes || 0,
           ram_bytes: info.optimizer_status?.ram_bytes || 0,
           shards_count: info.config?.params?.shard_number || 1,
-          vectors_config: `dense, ${size}, ${dist}`,
+          vectors_config: vectorMeta.vectorsConfig,
         };
       } catch {
         return { name, status: 'error', vectors_count: 0, points_count: 0, segments_count: 0 };
       }
     })
   );
+
+  return {
+    collections,
+    embeddingModel: data.embedding_model || null,
+    hasLearnedSparse: typeof data.has_learned_sparse === 'boolean' ? data.has_learned_sparse : null,
+    supportedModes: Array.isArray(data.supported_modes) ? data.supported_modes : null,
+  };
 }
 
 export function useVectorCollections() {
@@ -47,16 +58,40 @@ export function useVectorCollections() {
 
   const matcherDomain = COLLECTION_DOMAINS[collection] || null;
 
-  useEffect(() => {
-    if (!matcherDomain && searchMode === 'pipeline') {
-      setSearchMode('dense');
-    }
-  }, [matcherDomain, searchMode]);
-
-  const { data: collections = [], isLoading } = useQuery({
+  const { data: collectionsData, isLoading } = useQuery({
     queryKey: ['collections'],
     queryFn: fetchEnrichedCollections,
   });
+
+  const collections = collectionsData?.collections || EMPTY_COLLECTIONS;
+  const embeddingModel = collectionsData?.embeddingModel || null;
+  const hasLearnedSparse = collectionsData?.hasLearnedSparse ?? null;
+  const supportedModes = collectionsData?.supportedModes || null;
+
+  const selectedCollection = useMemo(
+    () => collections.find((c) => c.name === collection) || null,
+    [collections, collection]
+  );
+
+  const searchModes = useMemo(
+    () =>
+      resolveCollectionSearchModes({
+        selectedCollection,
+        hasLearnedSparse,
+        supportedModes,
+        matcherDomain,
+      }),
+    [selectedCollection, hasLearnedSparse, supportedModes, matcherDomain]
+  );
+
+  const activeOption = searchModes.find((opt) => opt.value === searchMode);
+  const effectiveSearchMode = activeOption && !activeOption.disabled ? searchMode : 'dense';
+
+  useEffect(() => {
+    if (searchMode !== effectiveSearchMode) {
+      setSearchMode(effectiveSearchMode);
+    }
+  }, [searchMode, effectiveSearchMode]);
 
   useEffect(() => {
     if (collections.length > 0 && !collection) {
@@ -66,7 +101,7 @@ export function useVectorCollections() {
 
   useEffect(() => {
     setResults(null);
-  }, [collection, searchMode]);
+  }, [collection, effectiveSearchMode]);
 
   const searchMutation = useMutation({
     mutationFn: searchCollection,
@@ -89,7 +124,7 @@ export function useVectorCollections() {
       setResults([]);
       return;
     }
-    if (searchMode === 'pipeline') {
+    if (effectiveSearchMode === 'pipeline') {
       if (matcherDomain) {
         auditMutation.mutate({ sku_name: query.trim(), domain: matcherDomain, task: 'matcher' });
       } else {
@@ -101,20 +136,22 @@ export function useVectorCollections() {
       name: collection,
       query: query.trim(),
       topK: 10,
-      mode: searchMode,
-      scoreThreshold: searchMode === 'dense' ? 0.1 : undefined,
+      mode: effectiveSearchMode,
+      scoreThreshold: effectiveSearchMode === 'dense' ? 0.1 : undefined,
     });
   };
 
   return {
     collections,
+    embeddingModel,
     isLoading,
     collection,
     setCollection,
     query,
     setQuery,
-    searchMode,
+    searchMode: effectiveSearchMode,
     setSearchMode,
+    searchModes,
     matcherDomain,
     results,
     isSearching: searchMutation.isPending || auditMutation.isPending,

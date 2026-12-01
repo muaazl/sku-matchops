@@ -514,5 +514,119 @@ describe('Pages', () => {
       expect(await screen.findByText('Devilled Beef')).toBeTruthy();
       expect(screen.getByText('Curries')).toBeTruthy();
     });
+
+    it('shows Dense, Lexical, Hybrid, Pipeline for Jina models without Sparse', async () => {
+      vectorDbApiService.getCollections.mockResolvedValue({
+        collections: ['market_catalog'],
+        embedding_model: 'jinaai/jina-embeddings-v5-text-small',
+        has_learned_sparse: false,
+        supported_modes: ['dense', 'lexical', 'hybrid'],
+        details: {
+          market_catalog: {
+            status: 'green',
+            points_count: 25,
+            segments_count: 1,
+            config: {
+              params: {
+                vectors: { dense: { size: 1024, distance: 'Cosine' } },
+                sparse_vectors: { bm25: { modifier: 'Idf' } },
+              },
+            },
+          },
+        },
+      });
+      vectorDbApiService.searchCollection.mockResolvedValue({ results: [] });
+
+      renderPage(<Collections />);
+      expect(await screen.findByText('dense, 1024, Cosine · bm25')).toBeTruthy();
+      expect(screen.getByText(/Active embedding model: jinaai\/jina-embeddings-v5-text-small/i)).toBeTruthy();
+
+      const modeSelect = screen.getByLabelText('Mode');
+      fireEvent.mouseDown(modeSelect);
+      const listbox = await screen.findByRole('listbox');
+      expect(within(listbox).getByText('Dense')).toBeTruthy();
+      expect(within(listbox).queryByText('Sparse')).toBeNull();
+      expect(within(listbox).getByText('Lexical')).toBeTruthy();
+      expect(within(listbox).getByText('Hybrid')).toBeTruthy();
+      expect(within(listbox).getByText('Pipeline')).toBeTruthy();
+
+      fireEvent.click(within(listbox).getByText('Lexical'));
+      const searchInput = screen.getByPlaceholderText(/e\.g\. coca cola/i);
+      fireEvent.change(searchInput, { target: { value: 'coca cola' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+      await waitFor(() => {
+        expect(vectorDbApiService.searchCollection).toHaveBeenCalledTimes(1);
+      });
+      expect(vectorDbApiService.searchCollection.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ name: 'market_catalog', mode: 'lexical', query: 'coca cola' })
+      );
+    });
+
+    it('shows Dense, Sparse, Lexical, Hybrid, Pipeline for BGE-M3 models and resets unsupported modes', async () => {
+      vectorDbApiService.getCollections.mockResolvedValue({
+        collections: ['market_catalog', 'market_tags'],
+        embedding_model: 'BAAI/bge-m3',
+        has_learned_sparse: true,
+        supported_modes: ['dense', 'sparse', 'lexical', 'hybrid'],
+        details: {
+          market_catalog: {
+            status: 'green',
+            points_count: 25,
+            segments_count: 1,
+            config: {
+              params: {
+                vectors: { dense: { size: 1024, distance: 'Cosine' } },
+                sparse_vectors: { bm25: { modifier: 'Idf' }, sparse: {} },
+              },
+            },
+          },
+          market_tags: {
+            status: 'green',
+            points_count: 12,
+            segments_count: 1,
+            config: {
+              params: {
+                vectors: { dense: { size: 1024, distance: 'Cosine' } },
+                sparse_vectors: { bm25: { modifier: 'Idf' } },
+              },
+            },
+          },
+        },
+      });
+      vectorDbApiService.searchCollection.mockResolvedValue({ results: [] });
+
+      renderPage(<Collections />);
+      expect(await screen.findByText('dense, 1024, Cosine · bm25 · sparse')).toBeTruthy();
+
+      fireEvent.mouseDown(screen.getByLabelText('Mode'));
+      const listbox = await screen.findByRole('listbox');
+      expect(within(listbox).getByText('Dense')).toBeTruthy();
+      expect(within(listbox).getByText('Sparse')).toBeTruthy();
+      expect(within(listbox).getByText('Lexical')).toBeTruthy();
+      expect(within(listbox).getByText('Hybrid')).toBeTruthy();
+      expect(within(listbox).getByText('Pipeline')).toBeTruthy();
+
+      fireEvent.click(within(listbox).getByText('Sparse'));
+      const searchInput = screen.getByPlaceholderText(/e\.g\. coca cola/i);
+      fireEvent.change(searchInput, { target: { value: 'anchor butter' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+      await waitFor(() => {
+        expect(vectorDbApiService.searchCollection).toHaveBeenCalledTimes(1);
+      });
+      expect(vectorDbApiService.searchCollection.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ name: 'market_catalog', mode: 'sparse', query: 'anchor butter' })
+      );
+
+      // Switching to a collection without 'sparse' vector resets Mode back to Dense
+      fireEvent.mouseDown(screen.getByLabelText('Collection'));
+      const colListbox = await screen.findByRole('listbox');
+      fireEvent.click(within(colListbox).getByText('market_tags'));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Mode').textContent).toContain('Dense');
+      });
+    });
   });
 });

@@ -13,6 +13,7 @@ export default function Collections() {
 
   const {
     collections,
+    embeddingModel,
     isLoading,
     collection,
     setCollection,
@@ -20,7 +21,7 @@ export default function Collections() {
     setQuery,
     searchMode,
     setSearchMode,
-    matcherDomain,
+    searchModes,
     results,
     isSearching,
     runSearch,
@@ -41,7 +42,8 @@ export default function Collections() {
         onCollectionChange={setCollection}
         searchMode={searchMode}
         onSearchModeChange={setSearchMode}
-        matcherDomain={matcherDomain}
+        searchModes={searchModes}
+        embeddingModel={embeddingModel}
         query={query}
         onQueryChange={setQuery}
         isSearching={isSearching}

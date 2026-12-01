@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractAuditEntities, transformAuditToVectorResults } from './auditUtils';
+import { parseCollectionVectorMetadata, resolveCollectionSearchModes } from './collectionUtils';
 import { mapRows, parseCSV, toCsv } from './csvUtils';
 import {
   fmtDuration,
@@ -157,5 +158,58 @@ describe('skuExportUtils', () => {
     expect(metadata['Basic Type Confidence']).toBe('94%');
     expect(metadata['Generic Keywords Confidence']).toBe('94%');
     expect(metadata['Region/Cat Confidence']).toBe('94%');
+  });
+});
+
+describe('collectionUtils', () => {
+  it('parses dense and sparse vector metadata into ordered vectors_config strings', () => {
+    const bgeMeta = parseCollectionVectorMetadata({
+      config: {
+        params: {
+          vectors: { dense: { size: 1024, distance: 'Cosine' } },
+          sparse_vectors: { sparse: {}, bm25: { modifier: 'Idf' } },
+        },
+      },
+    });
+    expect(bgeMeta.hasBm25).toBe(true);
+    expect(bgeMeta.hasLearnedSparse).toBe(true);
+    expect(bgeMeta.vectorsConfig).toBe('dense, 1024, Cosine · bm25 · sparse');
+
+    const jinaMeta = parseCollectionVectorMetadata({
+      config: {
+        params: {
+          vectors: { dense: { size: 1024, distance: 'Cosine' } },
+          sparse_vectors: { bm25: { modifier: 'Idf' } },
+        },
+      },
+    });
+    expect(jinaMeta.hasBm25).toBe(true);
+    expect(jinaMeta.hasLearnedSparse).toBe(false);
+    expect(jinaMeta.vectorsConfig).toBe('dense, 1024, Cosine · bm25');
+  });
+
+  it('resolves dynamic search modes for Jina vs BGE-M3 and checks collection schema', () => {
+    const jinaModes = resolveCollectionSearchModes({
+      selectedCollection: { has_sparse_schema: true, has_bm25: true, has_learned_sparse: false },
+      hasLearnedSparse: false,
+      matcherDomain: 'market',
+    });
+    expect(jinaModes.map((m) => m.value)).toEqual(['dense', 'lexical', 'hybrid', 'pipeline']);
+
+    const bgeModes = resolveCollectionSearchModes({
+      selectedCollection: { has_sparse_schema: true, has_bm25: true, has_learned_sparse: true },
+      hasLearnedSparse: true,
+      matcherDomain: 'market',
+    });
+    expect(bgeModes.map((m) => m.value)).toEqual(['dense', 'sparse', 'lexical', 'hybrid', 'pipeline']);
+
+    // If active model supports sparse, but collection schema lacks 'sparse' (unrebuilt), omit 'sparse'
+    const mismatchModes = resolveCollectionSearchModes({
+      selectedCollection: { has_sparse_schema: true, has_bm25: true, has_learned_sparse: false },
+      hasLearnedSparse: true,
+      matcherDomain: null,
+    });
+    expect(mismatchModes.map((m) => m.value)).toEqual(['dense', 'lexical', 'hybrid', 'pipeline']);
+    expect(mismatchModes.find((m) => m.value === 'pipeline')?.disabled).toBe(true);
   });
 });

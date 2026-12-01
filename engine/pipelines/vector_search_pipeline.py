@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from engine.core import config
 from engine.pipelines.runtime_pipeline import _get_shared_models
 from engine.preprocessing.text_normalizer import normalize_sku_text, standardize_sku_units
 from engine.vector_store.vector_store import VectorStore
+
+_SUPPORTED_COLLECTION_MODES = ("dense", "sparse", "lexical", "hybrid")
 
 
 def _create_vector_store_handle() -> VectorStore:
@@ -16,9 +19,18 @@ def _create_vector_store_handle() -> VectorStore:
     return vs
 
 
-def list_vector_collections() -> list[dict[str, Any]]:
-    """Lists vector collections with point counts and status."""
-    return _create_vector_store_handle().list_collection_details()
+def list_vector_collections() -> dict[str, Any]:
+    """Lists vector collections with point counts, schema details, and embedding capabilities."""
+    payload = _create_vector_store_handle().list_collection_details()
+    has_learned_sparse = config.check_learned_sparse_enabled()
+    payload["embedding_model"] = config.EMBEDDING_MODEL
+    payload["has_learned_sparse"] = has_learned_sparse
+    payload["supported_modes"] = (
+        ["dense", "sparse", "lexical", "hybrid"]
+        if has_learned_sparse
+        else ["dense", "lexical", "hybrid"]
+    )
+    return payload
 
 
 def get_vector_collection_detail(name: str) -> dict[str, Any]:
@@ -36,18 +48,30 @@ def search_vector_collection(
     limit: int = 10,
 ) -> dict[str, Any]:
     """Runs embedding/normalization and searches a Qdrant collection."""
-    effective_mode = mode or "dense"
+    effective_mode = (mode or "dense").strip().lower()
     filters_dict = json.loads(filters_json) if filters_json else {}
     if isinstance(filters_dict, dict) and "_search_mode" in filters_dict:
-        effective_mode = filters_dict.pop("_search_mode")
+        effective_mode = str(filters_dict.pop("_search_mode") or "dense").strip().lower()
         cleaned_filters_json = json.dumps(filters_dict) if filters_dict else ""
     else:
         cleaned_filters_json = filters_json
 
+    if effective_mode not in _SUPPORTED_COLLECTION_MODES:
+        raise ValueError(
+            f"Unsupported search mode '{effective_mode}'. "
+            f"Expected one of: {', '.join(_SUPPORTED_COLLECTION_MODES)}."
+        )
+    if effective_mode == "sparse" and not config.check_learned_sparse_enabled():
+        raise ValueError(
+            f"Search mode 'sparse' is not supported by active embedding model '{config.EMBEDDING_MODEL}'."
+        )
+
     VectorStore.build_qdrant_filter(cleaned_filters_json)
 
     applied_threshold = (
-        score_threshold if (has_score_threshold and effective_mode in ("dense", "sparse")) else None
+        score_threshold
+        if (has_score_threshold and effective_mode in ("dense", "sparse", "lexical"))
+        else None
     )
     vs = _create_vector_store_handle()
     embed_engine, _ = _get_shared_models()

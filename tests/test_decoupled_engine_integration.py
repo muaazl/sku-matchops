@@ -805,6 +805,56 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
         self.assertNotIn("model", callback_dict)
         self.assertNotIn("basic_type_model", callback_dict)
 
+    def test_vector_db_router_accepts_lexical_and_sparse_and_surfaces_validation_errors(self):
+        from backend.core.exceptions import ServiceValidationError
+
+        with patch(
+            "backend.services.vector_db_service.list_collections",
+            return_value={
+                "collections": ["market_catalog"],
+                "details": {},
+                "embedding_model": "jinaai/jina-embeddings-v5-text-small",
+                "has_learned_sparse": False,
+                "supported_modes": ["dense", "lexical", "hybrid"],
+            },
+        ):
+            list_resp = client.get("/vector-db/collections")
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertEqual(list_resp.json()["supported_modes"], ["dense", "lexical", "hybrid"])
+
+        with patch(
+            "backend.services.vector_db_service.search_collection",
+            return_value={"results": [{"id": "1", "score": 1.5, "payload": {"name": "Milk"}}]},
+        ) as mock_search:
+            lex_resp = client.post(
+                "/vector-db/collections/market_catalog/search",
+                json={"query": "milk", "mode": "lexical", "top_k": 5},
+            )
+            sparse_resp = client.post(
+                "/vector-db/collections/market_catalog/search",
+                json={"query": "milk", "mode": "sparse", "top_k": 5},
+            )
+        self.assertEqual(lex_resp.status_code, 200)
+        self.assertEqual(sparse_resp.status_code, 200)
+        self.assertEqual(mock_search.call_args_list[0].args[1]["mode"], "lexical")
+        self.assertEqual(mock_search.call_args_list[1].args[1]["mode"], "sparse")
+
+        bad_mode_resp = client.post(
+            "/vector-db/collections/market_catalog/search",
+            json={"query": "milk", "mode": "invalid_mode", "top_k": 5},
+        )
+        self.assertEqual(bad_mode_resp.status_code, 422)
+
+        with patch(
+            "backend.services.vector_db_service.search_collection",
+            side_effect=ServiceValidationError("Search mode 'sparse' is not supported."),
+        ):
+            unsupported_resp = client.post(
+                "/vector-db/collections/market_catalog/search",
+                json={"query": "milk", "mode": "sparse", "top_k": 5},
+            )
+        self.assertEqual(unsupported_resp.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

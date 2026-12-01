@@ -8,7 +8,11 @@ The database is created if missing and schema-synced once per session. Tests tha
 need it use the `pg` fixture and are skipped when no PostgreSQL server is reachable.
 """
 
+import atexit
 import os
+import shutil
+import tempfile
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -24,6 +28,10 @@ backend_config.DATABASE_URL = TEST_DATABASE_URL
 # Isolated Redis DB so tests never enqueue into (or read) the app's real queues
 config.REDIS_URL = os.getenv("TEST_REDIS_URL", "redis://localhost:6379/15")
 backend_config.REDIS_URL = config.REDIS_URL
+# Isolated local Qdrant storage path so tests can never delete live ./data/qdrant collections
+_TEST_QDRANT_DATA_DIR = Path(tempfile.mkdtemp(prefix="matchops_test_qdrant_"))
+config.QDRANT_DATA_DIR = _TEST_QDRANT_DATA_DIR
+atexit.register(shutil.rmtree, _TEST_QDRANT_DATA_DIR, ignore_errors=True)
 # Tests expect dev-mode auth by default unless opted in via monkeypatch (e.g. `auth_on`)
 os.environ["AUTH_ENABLED"] = "false"
 backend_config.AUTH_ENABLED = False

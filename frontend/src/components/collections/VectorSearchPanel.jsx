@@ -46,7 +46,8 @@ export function VectorSearchPanel({
   onCollectionChange,
   searchMode,
   onSearchModeChange,
-  matcherDomain,
+  searchModes,
+  embeddingModel,
   query,
   onQueryChange,
   isSearching,
@@ -56,7 +57,11 @@ export function VectorSearchPanel({
 }) {
   return (
     <Card sx={{ mt: 3 }}>
-      <CardHeader title="Vector search" titleTypographyProps={{ variant: 'subtitle1' }} />
+      <CardHeader
+        title="Vector search"
+        subheader={embeddingModel ? `Active embedding model: ${embeddingModel}` : undefined}
+        titleTypographyProps={{ variant: 'subtitle1' }}
+      />
       <CardContent>
         <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
           <TextField
@@ -79,14 +84,13 @@ export function VectorSearchPanel({
             label="Mode"
             value={searchMode}
             onChange={(e) => onSearchModeChange(e.target.value)}
-            sx={{ width: 140 }}
+            sx={{ width: 160 }}
           >
-            <MenuItem value="dense">Dense</MenuItem>
-            <MenuItem value="sparse">Sparse</MenuItem>
-            <MenuItem value="hybrid">Hybrid</MenuItem>
-            <MenuItem value="pipeline" disabled={!matcherDomain}>
-              Pipeline {!matcherDomain && '(Catalog only)'}
-            </MenuItem>
+            {searchModes.map((opt) => (
+              <MenuItem key={opt.value} value={opt.value} disabled={Boolean(opt.disabled)}>
+                {opt.label}
+              </MenuItem>
+            ))}
           </TextField>
           <TextField
             size="small"
@@ -200,7 +204,14 @@ VectorSearchPanel.propTypes = {
   onCollectionChange: PropTypes.func.isRequired,
   searchMode: PropTypes.string.isRequired,
   onSearchModeChange: PropTypes.func.isRequired,
-  matcherDomain: PropTypes.string,
+  searchModes: PropTypes.arrayOf(
+    PropTypes.shape({
+      value: PropTypes.string.isRequired,
+      label: PropTypes.string.isRequired,
+      disabled: PropTypes.bool,
+    })
+  ).isRequired,
+  embeddingModel: PropTypes.string,
   query: PropTypes.string.isRequired,
   onQueryChange: PropTypes.func.isRequired,
   isSearching: PropTypes.bool.isRequired,
