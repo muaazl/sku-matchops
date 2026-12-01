@@ -28,7 +28,7 @@ export function EmptyState({ icon: Icon = Inbox, title, description, action, min
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          bgcolor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
+          bgcolor: theme.palette.action.hover,
           color: 'text.secondary',
           mb: 2,
         }}

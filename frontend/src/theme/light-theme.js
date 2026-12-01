@@ -1,5 +1,4 @@
 import { primary, blue, neutral, grey } from './colors';
-import { alpha } from '@mui/material/styles';
 
 const lightPalette = {
   common: {
@@ -38,45 +37,45 @@ const lightPalette = {
   },
   warning: {
     contrastText: '#fcfdff',
-    main: '#ef6c00',
-    dark: '#e65100',
-    light: '#ff9800',
+    main: '#c2410c',
+    dark: '#9a3412',
+    light: '#ea580c',
     _states: {
-      hover: 'rgba(239, 108, 0, 0.04)',
-      selected: 'rgba(239, 108, 0, 0.08)',
-      focus: 'rgba(239, 108, 0, 0.12)',
-      focusVisible: 'rgba(239, 108, 0, 0.3)',
-      outlinedBorder: 'rgba(239, 108, 0, 0.5)',
+      hover: 'rgba(194, 65, 12, 0.04)',
+      selected: 'rgba(194, 65, 12, 0.08)',
+      focus: 'rgba(194, 65, 12, 0.12)',
+      focusVisible: 'rgba(194, 65, 12, 0.3)',
+      outlinedBorder: 'rgba(194, 65, 12, 0.5)',
     },
   },
   info: {
     contrastText: '#fcfdff',
-    main: '#0288d1',
-    dark: '#01579b',
-    light: '#03a9f4',
+    main: '#0369a1',
+    dark: '#075985',
+    light: '#0284c7',
     _states: {
-      hover: 'rgba(2, 136, 209, 0.04)',
-      selected: 'rgba(2, 136, 209, 0.08)',
-      focus: 'rgba(2, 136, 209, 0.12)',
-      focusVisible: 'rgba(2, 136, 209, 0.3)',
-      outlinedBorder: 'rgba(2, 136, 209, 0.5)',
+      hover: 'rgba(3, 105, 161, 0.04)',
+      selected: 'rgba(3, 105, 161, 0.08)',
+      focus: 'rgba(3, 105, 161, 0.12)',
+      focusVisible: 'rgba(3, 105, 161, 0.3)',
+      outlinedBorder: 'rgba(3, 105, 161, 0.5)',
     },
   },
   success: {
-    main: '#00897b',
+    main: '#00796b',
     dark: '#004d40',
-    light: '#009688',
+    light: '#00897b',
     contrastText: '#fcfdff',
     _states: {
-      hover: 'rgba(0, 137, 123, 0.04)',
-      selected: 'rgba(0, 137, 123, 0.08)',
-      focus: 'rgba(0, 137, 123, 0.12)',
-      focusVisible: 'rgba(0, 137, 123, 0.3)',
-      outlinedBorder: 'rgba(0, 137, 123, 0.5)',
+      hover: 'rgba(0, 121, 107, 0.04)',
+      selected: 'rgba(0, 121, 107, 0.08)',
+      focus: 'rgba(0, 121, 107, 0.12)',
+      focusVisible: 'rgba(0, 121, 107, 0.3)',
+      outlinedBorder: 'rgba(0, 121, 107, 0.5)',
     },
   },
   action: {
-    active: '#0b0f198f',
+    active: '#0b0f19a6',
     hover: '#0b0f190a',
     selected: '#0b0f1914',
     focus: '#0b0f191f',
@@ -155,7 +154,7 @@ const lightPalette = {
         color: '#014361',
       },
       filledSuccess: {
-        backgroundColor: '#00897B',
+        backgroundColor: '#00796B',
         color: '#FFFFFF',
       },
       filledError: {
@@ -163,15 +162,15 @@ const lightPalette = {
         color: '#FFFFFF',
       },
       filledWarning: {
-        backgroundColor: '#EF6C00',
+        backgroundColor: '#C2410C',
         color: '#FFFFFF',
       },
       filledInfo: {
-        backgroundColor: '#0288D1',
+        backgroundColor: '#0369A1',
         color: '#FFFFFF',
       },
       outlinedSuccess: {
-        borderColor: '#1F978B',
+        borderColor: '#00796B',
         color: '#1E4641',
       },
       outlinedError: {
@@ -179,11 +178,11 @@ const lightPalette = {
         color: '#5F2120',
       },
       outlinedWarning: {
-        borderColor: '#EF6C00',
+        borderColor: '#C2410C',
         color: '#663C00',
       },
       outlinedInfo: {
-        borderColor: '#0288D1',
+        borderColor: '#0369A1',
         color: '#014361',
       },
     },
@@ -200,7 +199,7 @@ export const lightThemeOptions = {
       styleOverrides: {
         outlined: ({ theme }) => ({
           '&.MuiButton-colorTextPrimary': {
-            border: `1px solid ${alpha(theme.palette.divider, 0.12)}`,
+            border: `1px solid ${theme.palette.divider}`,
           },
         }),
       },

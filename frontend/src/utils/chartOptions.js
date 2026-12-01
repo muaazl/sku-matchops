@@ -28,6 +28,9 @@ export function createBaseChartOptions(theme) {
 }
 
 export function getChartSeriesPalette(theme) {
+  if (theme.palette.highContrast) {
+    return ['#ffffff', '#00e5ff', '#ff9100', '#b2f5ff', '#ffb74d', '#a0a0a0'];
+  }
   return [
     theme.palette.primary.main,
     theme.palette.success.main,

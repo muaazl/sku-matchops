@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { Button, Card, MenuItem, Stack, TextField } from '@mui/material';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, Button, Card, MenuItem, Stack, TextField } from '@mui/material';
 import { ArrowBack } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
@@ -10,6 +10,7 @@ import { CompletedJobsTable } from '../components/skuResults/CompletedJobsTable'
 import { ExportCsvMenu } from '../components/skuResults/ExportCsvMenu';
 import { ProcessedSkusTable } from '../components/skuResults/ProcessedSkusTable';
 import { SkuDetailDrawer } from '../components/skuResults/SkuDetailDrawer';
+import { useJobDetail } from '../hooks/useJobDetail';
 import { useJobs } from '../hooks/useJobs';
 import { useSkuResults } from '../hooks/useSkuResults';
 import { DOMAINS } from '../utils/constants';
@@ -18,7 +19,9 @@ export default function SkuResults() {
   const { enqueueSnackbar } = useSnackbar();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigatedJobId = location.state?.jobId;
+  const urlJobId = searchParams.get('jobId');
 
   const [selectedJob, setSelectedJob] = useState(null);
   const [domainFilter, setDomainFilter] = useState('all');
@@ -31,7 +34,7 @@ export default function SkuResults() {
   const [rerunJob, setRerunJob] = useState(null);
 
   const [skuPage, setSkuPage] = useState(0);
-  const [skuRowsPerPage, setSkuRowsPerPage] = useState(100);
+  const [skuRowsPerPage, setSkuRowsPerPage] = useState(50);
   const [skuSearch, setSkuSearch] = useState('');
   const [skuBasicTypeFilter, setSkuBasicTypeFilter] = useState('');
   const [skuGenericKeywordsFilter, setSkuGenericKeywordsFilter] = useState('');
@@ -49,6 +52,9 @@ export default function SkuResults() {
     jobs,
     totalJobs,
     isLoading: isLoadingJobs,
+    isError: isErrorJobs,
+    error: errorJobs,
+    refetch: refetchJobs,
   } = useJobs({
     page,
     limit: rowsPerPage,
@@ -59,29 +65,70 @@ export default function SkuResults() {
     queryKeyPrefix: 'jobs_processed',
   });
 
+  const { job: deepLinkedJob } = useJobDetail({
+    jobId: urlJobId,
+    open: Boolean(urlJobId && !selectedJob),
+  });
+
+  const selectJobWithUrl = (job) => {
+    setSelectedJob(job);
+    if (job?.id != null) {
+      setSearchParams({ jobId: String(job.id) });
+    }
+  };
+
   useEffect(() => {
-    if (navigatedJobId && jobs && jobs.length > 0) {
-      const job = jobs.find((j) => String(j.id) === String(navigatedJobId));
-      if (job) {
-        if (job.status !== 'completed') {
-          setRerunJob(job);
-        } else {
-          setSelectedJob(job);
-        }
-        navigate(location.pathname, { replace: true, state: {} });
+    const targetId = navigatedJobId || urlJobId;
+    if (!targetId) {
+      if (selectedJob) setSelectedJob(null);
+      return;
+    }
+    const matched =
+      jobs?.find((j) => String(j.id) === String(targetId)) ||
+      (deepLinkedJob && String(deepLinkedJob.id) === String(targetId) ? deepLinkedJob : null);
+    if (matched) {
+      if (matched.status !== 'completed') {
+        setRerunJob(matched);
+      } else if (String(selectedJob?.id) !== String(matched.id)) {
+        setSelectedJob(matched);
+      }
+      if (navigatedJobId) {
+        setSearchParams({ jobId: String(matched.id) }, { replace: true });
       }
     }
-  }, [navigatedJobId, jobs, navigate, location.pathname]);
+  }, [navigatedJobId, urlJobId, jobs, deepLinkedJob, selectedJob, setSearchParams]);
 
-  const { skus, totalSkus, isLoadingSkus, exportRows, rerunIncompleteJob } = useSkuResults({
-    selectedJob,
-    page: skuPage,
-    rowsPerPage: skuRowsPerPage,
-    skuSearch,
-    skuBasicTypeFilter,
-    skuGenericKeywordsFilter,
-    skuSourceFilter,
-  });
+  const {
+    skus,
+    totalSkus,
+    isLoadingSkus,
+    isErrorSkus,
+    errorSkus,
+    refetchSkus,
+    isExporting,
+    exportRows,
+    rerunIncompleteJob,
+  } = useSkuResults({
+      selectedJob,
+      page: skuPage,
+      rowsPerPage: skuRowsPerPage,
+      skuSearch,
+      skuBasicTypeFilter,
+      skuGenericKeywordsFilter,
+      skuSourceFilter,
+    });
+
+  const hasSkuFilters = Boolean(
+    skuSearch || skuBasicTypeFilter || skuGenericKeywordsFilter || skuSourceFilter !== 'all'
+  );
+
+  const clearSkuFilters = () => {
+    setSkuSearch('');
+    setSkuBasicTypeFilter('');
+    setSkuGenericKeywordsFilter('');
+    setSkuSourceFilter('all');
+    setSkuPage(0);
+  };
 
   if (!selectedJob) {
     return (
@@ -89,7 +136,7 @@ export default function SkuResults() {
         <PageHeader title="SKU Results" subtitle="Select a job to view its SKU results." />
 
         <Card sx={{ p: 2, mb: 3 }}>
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} alignItems={{ md: 'center' }}>
+          <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems={{ md: 'center' }} flexWrap="wrap">
             <TextField
               size="small"
               label="Sheet Name"
@@ -98,7 +145,7 @@ export default function SkuResults() {
                 setSheetFilter(e.target.value);
                 setPage(0);
               }}
-              sx={{ width: 200 }}
+              sx={{ width: { xs: '100%', sm: 200 } }}
               placeholder="Search sheets..."
             />
             <TextField
@@ -110,7 +157,7 @@ export default function SkuResults() {
                 setDomainFilter(e.target.value);
                 setPage(0);
               }}
-              sx={{ width: 160 }}
+              sx={{ width: { xs: '100%', sm: 160 } }}
             >
               <MenuItem value="all">All domains</MenuItem>
               {DOMAINS.map((d) => (
@@ -128,7 +175,7 @@ export default function SkuResults() {
                 setTaskFilter(e.target.value);
                 setPage(0);
               }}
-              sx={{ width: 160 }}
+              sx={{ width: { xs: '100%', sm: 160 } }}
             >
               <MenuItem value="all">All tasks</MenuItem>
               <MenuItem value="matcher">Matcher</MenuItem>
@@ -138,6 +185,20 @@ export default function SkuResults() {
           </Stack>
         </Card>
 
+        {isErrorJobs && (
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => refetchJobs()}>
+                Retry
+              </Button>
+            }
+          >
+            {errorJobs?.message || 'Failed to load completed jobs.'}
+          </Alert>
+        )}
+
         <CompletedJobsTable
           jobs={jobs}
           totalJobs={totalJobs}
@@ -145,7 +206,7 @@ export default function SkuResults() {
           hasActiveFilters={Boolean(sheetFilter || domainFilter !== 'all' || taskFilter !== 'all')}
           page={page}
           rowsPerPage={rowsPerPage}
-          onSelectJob={setSelectedJob}
+          onSelectJob={selectJobWithUrl}
           onResetFilters={() => {
             setSheetFilter('');
             setDomainFilter('all');
@@ -167,7 +228,10 @@ export default function SkuResults() {
     <PageContainer>
       <Button
         startIcon={<ArrowBack sx={{ fontSize: 16 }} />}
-        onClick={() => setSelectedJob(null)}
+        onClick={() => {
+          setSelectedJob(null);
+          setSearchParams({});
+        }}
         sx={{ mb: 2 }}
         color="inherit"
       >
@@ -176,7 +240,7 @@ export default function SkuResults() {
       <PageHeader
         title={selectedJob.target_sheet || selectedJob.sheet_name || `Job ${selectedJob.id}`}
         subtitle={`Domain: ${selectedJob.domain} | Total SKUs: ${selectedJob.total_items}`}
-        actions={<ExportCsvMenu onExport={exportRows} />}
+        actions={<ExportCsvMenu onExport={exportRows} isExporting={isExporting} />}
       />
 
       <Card sx={{ p: 2, mb: 3 }}>
@@ -195,7 +259,7 @@ export default function SkuResults() {
               setSkuSearch(e.target.value);
               setSkuPage(0);
             }}
-            sx={{ width: 220 }}
+            sx={{ width: { xs: '100%', sm: 220 } }}
             placeholder="Search SKU name..."
           />
           <TextField
@@ -206,7 +270,7 @@ export default function SkuResults() {
               setSkuBasicTypeFilter(e.target.value);
               setSkuPage(0);
             }}
-            sx={{ width: 180 }}
+            sx={{ width: { xs: '100%', sm: 180 } }}
             placeholder="Filter Basic Type..."
           />
           <TextField
@@ -217,7 +281,7 @@ export default function SkuResults() {
               setSkuGenericKeywordsFilter(e.target.value);
               setSkuPage(0);
             }}
-            sx={{ width: 180 }}
+            sx={{ width: { xs: '100%', sm: 180 } }}
             placeholder="Filter Generic Keywords..."
           />
           <TextField
@@ -229,33 +293,44 @@ export default function SkuResults() {
               setSkuSourceFilter(e.target.value);
               setSkuPage(0);
             }}
-            sx={{ width: 160 }}
+            sx={{ width: { xs: '100%', sm: 160 } }}
           >
             <MenuItem value="all">All Sources</MenuItem>
             <MenuItem value="matcher">Matcher</MenuItem>
             <MenuItem value="classifier">Classifier</MenuItem>
           </TextField>
+          {hasSkuFilters && (
+            <Button variant="outlined" size="small" color="inherit" onClick={clearSkuFilters} sx={{ minHeight: 40 }}>
+              Clear filters
+            </Button>
+          )}
         </Stack>
       </Card>
+
+      {isErrorSkus && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => refetchSkus()}>
+              Retry
+            </Button>
+          }
+        >
+          {errorSkus?.message || 'Failed to load processed SKUs.'}
+        </Alert>
+      )}
 
       <ProcessedSkusTable
         domain={selectedJob.domain}
         skus={skus}
         totalSkus={totalSkus}
         isLoading={isLoadingSkus}
-        hasActiveFilters={Boolean(
-          skuSearch || skuBasicTypeFilter || skuGenericKeywordsFilter || skuSourceFilter !== 'all'
-        )}
+        hasActiveFilters={hasSkuFilters}
         page={skuPage}
         rowsPerPage={skuRowsPerPage}
         onSelectSku={setSelectedSku}
-        onClearFilters={() => {
-          setSkuSearch('');
-          setSkuBasicTypeFilter('');
-          setSkuGenericKeywordsFilter('');
-          setSkuSourceFilter('all');
-          setSkuPage(0);
-        }}
+        onClearFilters={clearSkuFilters}
         onPageChange={(e, newPage) => setSkuPage(newPage)}
         onRowsPerPageChange={(e) => {
           setSkuRowsPerPage(Number.parseInt(e.target.value, 10));

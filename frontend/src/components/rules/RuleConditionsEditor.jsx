@@ -16,14 +16,14 @@ import {
 import { alpha } from '@mui/material/styles';
 import { Add, DeleteOutline } from '@mui/icons-material';
 import { CONDITION_LABELS, CONDITION_TYPES } from '../../utils/constants';
-import { getConditionPlaceholder } from '../../utils/ruleUtils';
+import { createRowUid, getConditionPlaceholder } from '../../utils/ruleUtils';
 import TagAutocomplete from './TagAutocomplete';
 
 export function RuleConditionsEditor({ conditions, conditionGroups, ruleDomain, onUpdateConditions }) {
   return (
     <Stack spacing={1.5}>
       {conditionGroups.map((group, gIdx) => (
-        <React.Fragment key={`cond-group-${gIdx}`}>
+        <React.Fragment key={`cond-group-${group[0]?.cond?._uid || gIdx}`}>
           {gIdx > 0 && (
             <Divider sx={{ my: 0.5 }}>
               <Chip
@@ -49,7 +49,7 @@ export function RuleConditionsEditor({ conditions, conditionGroups, ruleDomain, 
               const isNegated = !!c.negate;
               return (
                 <Box
-                  key={i}
+                  key={c._uid || `cond-${i}`}
                   sx={{
                     p: 1,
                     borderRadius: 1.5,
@@ -173,6 +173,7 @@ export function RuleConditionsEditor({ conditions, conditionGroups, ruleDomain, 
                         next[i] = { ...c, condition_type: e.target.value };
                         onUpdateConditions(next);
                       }}
+                      inputProps={{ 'aria-label': `Condition ${i + 1} type` }}
                       sx={{ width: { xs: '100%', sm: 200 }, flexShrink: 0 }}
                     >
                       {CONDITION_TYPES.map((t) => (
@@ -221,6 +222,7 @@ export function RuleConditionsEditor({ conditions, conditionGroups, ruleDomain, 
             onUpdateConditions([
               ...conditions,
               {
+                _uid: createRowUid('cond'),
                 condition_group: 1,
                 operator: 'AND',
                 condition_type: 'sku_contains',
@@ -242,6 +244,7 @@ export function RuleConditionsEditor({ conditions, conditionGroups, ruleDomain, 
               onUpdateConditions([
                 ...conditions,
                 {
+                  _uid: createRowUid('cond'),
                   condition_group: 1,
                   operator: 'OR',
                   condition_type: 'sku_contains',

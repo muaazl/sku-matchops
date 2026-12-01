@@ -1,26 +1,41 @@
-import React from 'react';
+import React, { useState } from 'react';
 import PropTypes from 'prop-types';
 import { Box, Button, Card, Chip, Typography } from '@mui/material';
 import { Close, CloudUpload, Description } from '@mui/icons-material';
 
-export function CsvIntakeCalloutCard({ file, pastedText, onClearFile, onClearPastedText, onOpenModal }) {
+export function CsvIntakeCalloutCard({ file, pastedText, onClearFile, onClearPastedText, onOpenModal, onDropFiles }) {
+  const [dragOver, setDragOver] = useState(false);
   const hasContent = Boolean(file || pastedText.trim());
 
   return (
     <Card
+      onDragOver={(e) => {
+        if (!onDropFiles) return;
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        if (!onDropFiles) return;
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer?.files?.length) {
+          onDropFiles(e.dataTransfer.files);
+        }
+      }}
       sx={{
-        p: 6,
+        p: { xs: 3, sm: 6 },
         textAlign: 'center',
         border: '2px dashed',
-        borderColor: 'divider',
+        borderColor: dragOver ? 'primary.main' : 'divider',
         borderRadius: 2,
-        backgroundColor: 'action.hover',
+        backgroundColor: dragOver ? 'action.selected' : 'action.hover',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        minHeight: 400,
-        transition: 'border-color 150ms ease, box-shadow 150ms ease',
+        minHeight: { xs: 280, md: 400 },
+        transition: 'border-color 150ms ease, background-color 150ms ease',
         '&:hover': {
           borderColor: 'primary.main',
         },
@@ -31,7 +46,7 @@ export function CsvIntakeCalloutCard({ file, pastedText, onClearFile, onClearPas
           width: 64,
           height: 64,
           borderRadius: '50%',
-          bgcolor: (t) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)'),
+          bgcolor: (t) => t.palette.action.selected,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -39,14 +54,13 @@ export function CsvIntakeCalloutCard({ file, pastedText, onClearFile, onClearPas
           mb: 2,
         }}
       >
-        <CloudUpload sx={{ fontSize: 36 }} />
+        <CloudUpload sx={{ fontSize: 36 }} aria-hidden="true" />
       </Box>
-      <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
+      <Typography variant="h6" component="h2" sx={{ fontWeight: 600, mb: 1 }}>
         Have a CSV to process?
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3, maxWidth: 380, lineHeight: 1.6 }}>
-        Upload a CSV, paste raw rows, or queue multiple CSVs / an Excel workbook at once via Bulk Upload to match,
-        classify, or execute pipelines.
+        Drop CSV/TSV or Excel files here, or click below to upload, paste raw rows, or configure bulk jobs.
       </Typography>
 
       {file ? (
@@ -73,10 +87,10 @@ export function CsvIntakeCalloutCard({ file, pastedText, onClearFile, onClearPas
 
       <Button
         variant="contained"
-        startIcon={<CloudUpload sx={{ fontSize: 16 }} />}
+        startIcon={<CloudUpload sx={{ fontSize: 16 }} aria-hidden="true" />}
         onClick={onOpenModal}
         size="large"
-        sx={{ height: 42, px: 4, fontWeight: 600 }}
+        sx={{ minHeight: 44, px: 4, fontWeight: 600 }}
       >
         {hasContent ? 'Review & Submit CSV' : 'Upload or Paste CSV'}
       </Button>
@@ -90,4 +104,5 @@ CsvIntakeCalloutCard.propTypes = {
   onClearFile: PropTypes.func.isRequired,
   onClearPastedText: PropTypes.func.isRequired,
   onOpenModal: PropTypes.func.isRequired,
+  onDropFiles: PropTypes.func,
 };

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import PropTypes from 'prop-types';
-import { Button, Divider, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
+import { Button, CircularProgress, Divider, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
 import { Download, KeyboardArrowDown, TableChart, VerifiedUser } from '@mui/icons-material';
 
-export function ExportCsvMenu({ onExport }) {
+export function ExportCsvMenu({ onExport, isExporting = false }) {
   const [anchorEl, setAnchorEl] = useState(null);
 
   return (
@@ -11,14 +11,21 @@ export function ExportCsvMenu({ onExport }) {
       <Button
         variant="outlined"
         color="inherit"
-        startIcon={<Download sx={{ fontSize: 15 }} />}
-        endIcon={<KeyboardArrowDown sx={{ fontSize: 14 }} />}
+        disabled={isExporting}
+        startIcon={
+          isExporting ? (
+            <CircularProgress size={15} color="inherit" aria-hidden="true" />
+          ) : (
+            <Download sx={{ fontSize: 15 }} aria-hidden="true" />
+          )
+        }
+        endIcon={<KeyboardArrowDown sx={{ fontSize: 14 }} aria-hidden="true" />}
         onClick={(e) => setAnchorEl(e.currentTarget)}
         aria-controls={anchorEl ? 'export-csv-menu' : undefined}
         aria-haspopup="true"
         aria-expanded={anchorEl ? 'true' : undefined}
       >
-        Download CSV
+        {isExporting ? 'Exporting…' : 'Download CSV'}
       </Button>
       <Menu
         id="export-csv-menu"
@@ -75,4 +82,5 @@ export function ExportCsvMenu({ onExport }) {
 
 ExportCsvMenu.propTypes = {
   onExport: PropTypes.func.isRequired,
+  isExporting: PropTypes.bool,
 };

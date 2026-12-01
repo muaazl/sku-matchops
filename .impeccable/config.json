@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "mona sans",
+        "createdAt": "2026-12-01T08:29:19.703Z",
+        "reason": "user confirmed: preserve incumbent Mona Sans font"
+      }
+    ]
+  }
+}

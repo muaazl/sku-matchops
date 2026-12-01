@@ -23,20 +23,30 @@ export function ColorModeProvider({ children, initialMode }) {
   );
 
   useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta && theme.palette?.background?.paper) {
+      meta.setAttribute('content', theme.palette.background.paper);
+    }
+  }, [theme]);
+
+  useEffect(() => {
     const handleMessage = (event) => {
+      if (event.origin && event.origin !== window.location.origin) {
+        return;
+      }
       let payload = event.data;
       if (typeof payload === 'string') {
         try {
           payload = JSON.parse(payload);
-        } catch (err) {
-          console.log('could not parse message payload as JSON', err);
+        } catch {
+          return;
         }
       }
       const mode = payload?.mode ?? payload?.qdrantTheme ?? payload;
       if (mode === 'light' || mode === 'dark' || mode === 'high-contrast') {
         setColorMode(mode);
-        if (event.source) {
-          event.source.postMessage(`{ status: 'success', message: 'Color mode changed to ${mode}' }`, event.origin);
+        if (event.source && event.origin) {
+          event.source.postMessage({ status: 'success', message: `Color mode changed to ${mode}` }, event.origin);
         }
       }
     };

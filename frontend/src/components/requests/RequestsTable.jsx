@@ -73,7 +73,19 @@ export function RequestsTable({
             </StyledTableRow>
           ) : (
             rows.map((row) => (
-              <StyledTableRow key={row.id} hover>
+              <StyledTableRow
+                key={row.id}
+                hover
+                tabIndex={0}
+                onClick={() => onInspectRow(row)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onInspectRow(row);
+                  }
+                }}
+                sx={{ cursor: 'pointer' }}
+              >
                 <TableCell>
                   <Chip
                     size="small"
@@ -83,15 +95,21 @@ export function RequestsTable({
                     sx={{ fontWeight: 'bold' }}
                   />
                 </TableCell>
-                <TableCell>{row.path}</TableCell>
-                <TableCell>{row.ip_address || '127.0.0.1'}</TableCell>
+                <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>{row.path}</TableCell>
+                <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>
+                  {row.ip_address || '127.0.0.1'}
+                </TableCell>
                 <TableCell>
                   <HttpStatusChip code={row.status_code} />
                 </TableCell>
-                <TableCell>{row.duration_ms} ms</TableCell>
-                <TableCell>{fmtTime(row.created_at)}</TableCell>
-                <TableCell align="right">
-                  <IconButton size="small" onClick={() => onInspectRow(row)} aria-label="View request details">
+                <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{row.duration_ms} ms</TableCell>
+                <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtTime(row.created_at)}</TableCell>
+                <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                  <IconButton
+                    onClick={() => onInspectRow(row)}
+                    aria-label="View request details"
+                    sx={{ minWidth: 36, minHeight: 36 }}
+                  >
                     <InfoOutlined sx={{ fontSize: 18 }} />
                   </IconButton>
                 </TableCell>

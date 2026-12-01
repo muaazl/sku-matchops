@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
 import {
@@ -17,6 +17,14 @@ export function useCatalogSearch({ dataset, domain, filters, page, pageSize, sor
   const [isSyncing, setIsSyncing] = useState(false);
   const [diffData, setDiffData] = useState(null);
   const [diffDialogOpen, setDiffDialogOpen] = useState(false);
+  const syncTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    },
+    []
+  );
 
   const debouncedFilters = useDebounce(filters, 500);
 
@@ -75,7 +83,8 @@ export function useCatalogSearch({ dataset, domain, filters, page, pageSize, sor
       enqueueSnackbar('Background cache build and pre-training initiated. Updates will apply shortly.', {
         variant: 'success',
       });
-      setTimeout(() => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
         queryClient.invalidateQueries({ queryKey: ['catalog'] });
         queryClient.invalidateQueries({ queryKey: ['catalog-summary-stats'] });
       }, 5000);
@@ -90,6 +99,12 @@ export function useCatalogSearch({ dataset, domain, filters, page, pageSize, sor
     summaryStats: summaryQuery.data,
     data: catalogQuery.data || { results: [], total: 0 },
     isLoading: catalogQuery.isLoading,
+    isError: catalogQuery.isError || summaryQuery.isError,
+    error: catalogQuery.error || summaryQuery.error,
+    refetch: () => {
+      summaryQuery.refetch();
+      catalogQuery.refetch();
+    },
     isChecking,
     isSyncing,
     diffData,

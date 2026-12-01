@@ -19,13 +19,15 @@ export function CollectionsTable({ collections, isLoading, onSelectCollection })
       <Table aria-label="collections table">
         <StyledTableHead>
           <TableRow>
-            <StyledHeaderCell width="25%">Name</StyledHeaderCell>
-            <StyledHeaderCell width="15%">Status</StyledHeaderCell>
-            <StyledHeaderCell width="15%">Points (Approx)</StyledHeaderCell>
+            <StyledHeaderCell width="22%">Name</StyledHeaderCell>
+            <StyledHeaderCell width="12%">Status</StyledHeaderCell>
+            <StyledHeaderCell width="14%">Points (Approx)</StyledHeaderCell>
             <StyledHeaderCell width="10%">Segments</StyledHeaderCell>
             <StyledHeaderCell width="10%">Shards</StyledHeaderCell>
-            <StyledHeaderCell width="30%">Vectors Config</StyledHeaderCell>
-            <StyledHeaderCell align="right">Actions</StyledHeaderCell>
+            <StyledHeaderCell width="24%">Vectors Config</StyledHeaderCell>
+            <StyledHeaderCell width="8%" align="right">
+              Actions
+            </StyledHeaderCell>
           </TableRow>
         </StyledTableHead>
         <StyledTableBody>
@@ -44,9 +46,21 @@ export function CollectionsTable({ collections, isLoading, onSelectCollection })
             </StyledTableRow>
           ) : (
             collections.map((row) => {
-              const badgeColor = row.status === 'green' ? '#2e7d32' : row.status === 'yellow' ? '#ed6c02' : '#d32f2f';
+              const statusColor = row.status === 'green' ? 'success' : row.status === 'yellow' ? 'warning' : 'error';
               return (
-                <StyledTableRow key={row.name}>
+                <StyledTableRow
+                  key={row.name}
+                  hover
+                  tabIndex={0}
+                  onClick={() => onSelectCollection(row)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onSelectCollection(row);
+                    }
+                  }}
+                  sx={{ cursor: 'pointer' }}
+                >
                   <TableCell>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       <FiberManualRecord
@@ -54,6 +68,7 @@ export function CollectionsTable({ collections, isLoading, onSelectCollection })
                           fontSize: 10,
                           color: COLLECTION_STATUS_COLORS[row.status] || 'text.disabled',
                         }}
+                        aria-hidden="true"
                       />
                       <Typography variant="body1" sx={{ fontWeight: 500 }}>
                         {row.name}
@@ -64,26 +79,22 @@ export function CollectionsTable({ collections, isLoading, onSelectCollection })
                     <Chip
                       size="small"
                       label={row.status.toUpperCase()}
-                      sx={{
-                        color: badgeColor,
-                        fontWeight: 600,
-                        borderColor: badgeColor,
-                      }}
+                      color={statusColor}
+                      sx={{ fontWeight: 600 }}
                       variant="outlined"
                     />
                   </TableCell>
-                  <TableCell>{row.points_count?.toLocaleString()}</TableCell>
-                  <TableCell>{row.segments_count}</TableCell>
-                  <TableCell>{row.shards_count}</TableCell>
+                  <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {row.points_count?.toLocaleString()}
+                  </TableCell>
+                  <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{row.segments_count}</TableCell>
+                  <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{row.shards_count}</TableCell>
                   <TableCell>{row.vectors_config}</TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                     <IconButton
                       aria-label="View collection details"
-                      size="small"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectCollection(row);
-                      }}
+                      onClick={() => onSelectCollection(row)}
+                      sx={{ minWidth: 36, minHeight: 36 }}
                     >
                       <InfoOutlined sx={{ fontSize: 18 }} />
                     </IconButton>

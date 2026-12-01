@@ -23,18 +23,30 @@ export function InteractiveInputForm({
   loading,
   onRun,
 }) {
+  const priceInvalid = Boolean(price.trim()) && (!Number.isFinite(Number(price)) || Number(price) < 0);
+
   return (
     <SectionCard title="Input Details" subheader="Configure test SKU parameters">
-      <Stack spacing={2.5}>
-        <TextField
-          label="SKU name"
-          value={sku}
-          onChange={(e) => onSkuChange(e.target.value)}
-          fullWidth
-          onKeyDown={(e) => e.key === 'Enter' && !loading && onRun()}
-        />
+      <Stack
+        component="form"
+        spacing={2.5}
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!loading) onRun();
+        }}
+      >
+        <TextField label="SKU name" value={sku} onChange={(e) => onSkuChange(e.target.value)} fullWidth required />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField label="Price" value={price} onChange={(e) => onPriceChange(e.target.value)} fullWidth />
+          <TextField
+            label="Price"
+            value={price}
+            onChange={(e) => onPriceChange(e.target.value)}
+            fullWidth
+            error={priceInvalid}
+            helperText={priceInvalid ? 'Enter a non-negative number' : ''}
+            inputProps={{ inputMode: 'decimal' }}
+          />
           <TextField
             label="Seller Category"
             value={category}
@@ -74,13 +86,19 @@ export function InteractiveInputForm({
         </Stack>
 
         <Button
+          type="submit"
           variant="contained"
-          startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <PlayArrow sx={{ fontSize: 16 }} />}
-          onClick={onRun}
+          startIcon={
+            loading ? (
+              <CircularProgress size={16} color="inherit" aria-hidden="true" />
+            ) : (
+              <PlayArrow sx={{ fontSize: 16 }} aria-hidden="true" />
+            )
+          }
           disabled={loading}
           fullWidth
           size="large"
-          sx={{ mt: 1, height: 42, fontWeight: 600 }}
+          sx={{ mt: 1, minHeight: 44, fontWeight: 600 }}
         >
           {loading ? 'Running...' : 'Run'}
         </Button>

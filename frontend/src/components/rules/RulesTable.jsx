@@ -18,20 +18,23 @@ export function RulesTable({
   totalCount,
   isLoading,
   domain,
-  canEditRules,
-  lockedHint,
   page,
   rowsPerPage,
   draggedIndex,
   onDragStart,
   onDragOver,
+  onDrop,
   onDragEnd,
+  onMoveUp,
+  onMoveDown,
   onEditRule,
   onDeleteRule,
   onNewRule,
   onPageChange,
   onRowsPerPageChange,
 }) {
+  const canReorder = domain !== 'all';
+
   return (
     <StyledTableContainer>
       <Table aria-label="rules table">
@@ -58,12 +61,12 @@ export function RulesTable({
                   title="No rules found"
                   description={
                     domain !== 'all'
-                      ? `No rules found for the "${domain}" domain. Try selecting "All Domain".`
+                      ? `No rules found for the "${domain}" domain. Try selecting "All Domains".`
                       : 'Define automated business rules to apply specific tags, categories, ' +
                         'or actions to incoming SKUs.'
                   }
                   action={
-                    canEditRules && domain === 'all' ? (
+                    domain === 'all' ? (
                       <Button
                         variant="contained"
                         size="small"
@@ -81,12 +84,16 @@ export function RulesTable({
             </StyledTableRow>
           ) : (
             rows.map((row, index) => {
-              const isItemDragged = draggedIndex === page * rowsPerPage + index;
+              const globalIndex = page * rowsPerPage + index;
+              const isItemDragged = draggedIndex === globalIndex;
+              const isFirst = globalIndex === 0;
+              const isLast = globalIndex >= totalCount - 1;
               return (
                 <StyledTableRow
                   key={row.rule_id}
                   hover
                   onDragOver={(e) => onDragOver(e, index)}
+                  onDrop={onDrop}
                   sx={{
                     cursor: 'default',
                     opacity: isItemDragged ? 0.4 : 1,
@@ -95,41 +102,60 @@ export function RulesTable({
                   }}
                 >
                   <TableCell onClick={(e) => e.stopPropagation()} sx={{ width: '50px' }}>
-                    {domain !== 'all' && canEditRules ? (
+                    {canReorder ? (
                       <Box
                         draggable
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`Reorder rule ${row.rule_id}. Drag or press Up or Down arrow keys.`}
                         onDragStart={(e) => onDragStart(e, index)}
                         onDragEnd={onDragEnd}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' && !isFirst) {
+                            e.preventDefault();
+                            onMoveUp(row.rule_id);
+                          } else if (e.key === 'ArrowDown' && !isLast) {
+                            e.preventDefault();
+                            onMoveDown(row.rule_id);
+                          }
+                        }}
                         sx={{
                           cursor: 'grab',
                           '&:active': { cursor: 'grabbing' },
+                          '&:focus-visible': {
+                            outline: '2px solid',
+                            outlineColor: 'primary.main',
+                            outlineOffset: 2,
+                          },
+                          borderRadius: 1,
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           p: 0.5,
                           color: 'text.secondary',
                         }}
-                        title="Drag to reorder"
+                        title="Drag to reorder (or focus and use Up/Down arrows)"
                       >
-                        <DragIndicator sx={{ fontSize: 16 }} />
+                        <DragIndicator sx={{ fontSize: 16 }} aria-hidden="true" />
                       </Box>
                     ) : (
-                      <Box
-                        sx={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          p: 0.5,
-                          color: 'text.disabled',
-                          opacity: 0.5,
-                        }}
-                        title={canEditRules ? 'Select a specific domain to enable reordering' : lockedHint}
-                      >
-                        <DragIndicator sx={{ fontSize: 16 }} />
-                      </Box>
+                      <Tooltip title="Select a specific domain to reorder rules">
+                        <Box
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            p: 0.5,
+                            color: 'text.disabled',
+                            opacity: 0.5,
+                          }}
+                        >
+                          <DragIndicator sx={{ fontSize: 16 }} aria-hidden="true" />
+                        </Box>
+                      </Tooltip>
                     )}
                   </TableCell>
-                  <TableCell>{row.rule_id}</TableCell>
+                  <TableCell sx={{ fontFamily: 'monospace' }}>{row.rule_id}</TableCell>
                   <TableCell sx={{ textTransform: 'capitalize' }}>{row.domain}</TableCell>
                   <TableCell>{row.description}</TableCell>
                   <TableCell>
@@ -148,21 +174,18 @@ export function RulesTable({
                       >
                         <Edit sx={{ fontSize: 18 }} />
                       </IconButton>
-                      <Tooltip title={lockedHint || 'Delete rule'}>
-                        <span>
-                          <IconButton
-                            size="small"
-                            color="error"
-                            disabled={!canEditRules}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteRule(row.rule_id);
-                            }}
-                            aria-label="Delete rule"
-                          >
-                            <DeleteOutline sx={{ fontSize: 18 }} />
-                          </IconButton>
-                        </span>
+                      <Tooltip title="Delete rule">
+                        <IconButton
+                          size="small"
+                          color="error"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteRule(row.rule_id);
+                          }}
+                          aria-label="Delete rule"
+                        >
+                          <DeleteOutline sx={{ fontSize: 18 }} />
+                        </IconButton>
                       </Tooltip>
                     </Stack>
                   </TableCell>
@@ -191,14 +214,15 @@ RulesTable.propTypes = {
   totalCount: PropTypes.number.isRequired,
   isLoading: PropTypes.bool.isRequired,
   domain: PropTypes.string.isRequired,
-  canEditRules: PropTypes.bool.isRequired,
-  lockedHint: PropTypes.string.isRequired,
   page: PropTypes.number.isRequired,
   rowsPerPage: PropTypes.number.isRequired,
   draggedIndex: PropTypes.number,
   onDragStart: PropTypes.func.isRequired,
   onDragOver: PropTypes.func.isRequired,
+  onDrop: PropTypes.func.isRequired,
   onDragEnd: PropTypes.func.isRequired,
+  onMoveUp: PropTypes.func.isRequired,
+  onMoveDown: PropTypes.func.isRequired,
   onEditRule: PropTypes.func.isRequired,
   onDeleteRule: PropTypes.func.isRequired,
   onNewRule: PropTypes.func.isRequired,

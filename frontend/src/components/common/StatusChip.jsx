@@ -4,7 +4,8 @@ import { Chip } from '@mui/material';
 import { STATUS_COLOR_MAP } from '../../utils/constants';
 
 export function StatusChip({ status, ...props }) {
-  const color = STATUS_COLOR_MAP[status] ?? 'default';
+  const normalized = String(status || '').toLowerCase();
+  const color = STATUS_COLOR_MAP[status] ?? STATUS_COLOR_MAP[normalized] ?? 'default';
   return (
     <Chip
       size="small"

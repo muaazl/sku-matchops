@@ -39,10 +39,20 @@ html::-webkit-scrollbar-thumb {
 
 body {
   margin: 0;
-  font-family: 'Mona Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell',
-    'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  font-family: 'Mona Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .MuiCircularProgress-svg,
+  .MuiCircularProgress-circle {
+    animation-duration: 3s;
+  }
 }
 
 /* Fix thick underlines in Mona Sans font */

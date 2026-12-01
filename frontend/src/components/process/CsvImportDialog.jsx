@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import {
   Box,
@@ -39,6 +39,7 @@ export function CsvImportDialog({
   onConfirmSingle,
   onConfirmBulk,
 }) {
+  const titleId = useId();
   const inputRef = useRef(null);
   const bulkInputRef = useRef(null);
   const [dragOver, setDragOver] = useState(false);
@@ -48,12 +49,12 @@ export function CsvImportDialog({
     uploadMode === 'file' ? file !== null : uploadMode === 'bulk' ? bulkFiles.length > 0 : pastedText.trim().length > 0;
 
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pr: 2 }}>
-        <Typography variant="h6" sx={{ fontWeight: 600 }}>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-labelledby={titleId}>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pr: 1.5 }}>
+        <Typography id={titleId} variant="h6" component="h2" sx={{ fontWeight: 600 }}>
           Process CSV SKUs
         </Typography>
-        <IconButton onClick={onClose} size="small" aria-label="Close dialog">
+        <IconButton onClick={onClose} aria-label="Close dialog" sx={{ minWidth: 44, minHeight: 44 }}>
           <Close sx={{ fontSize: 20 }} />
         </IconButton>
       </DialogTitle>
@@ -62,6 +63,7 @@ export function CsvImportDialog({
         <Tabs
           value={uploadMode}
           onChange={(e, val) => onUploadModeChange(val)}
+          aria-label="CSV upload modes"
           sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}
         >
           <Tab label="File Upload" value="file" />
@@ -72,7 +74,16 @@ export function CsvImportDialog({
         {uploadMode === 'file' && (
           <Box sx={{ mb: 3 }}>
             <Box
+              role="button"
+              tabIndex={0}
+              aria-label="Choose or drop a CSV or TSV file"
               onClick={() => inputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  inputRef.current?.click();
+                }
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
@@ -91,6 +102,10 @@ export function CsvImportDialog({
                 cursor: 'pointer',
                 transition: 'all .15s',
                 bgcolor: (t) => (dragOver ? t.palette.action.hover : 'transparent'),
+                '&:focus-visible': (t) => ({
+                  outline: `2px solid ${t.palette.primary.main}`,
+                  outlineOffset: 2,
+                }),
               }}
             >
               <input
@@ -100,12 +115,12 @@ export function CsvImportDialog({
                 hidden
                 onChange={(e) => onPickSingleFile(e.target.files?.[0])}
               />
-              <CloudUpload sx={{ fontSize: 40, opacity: 0.6 }} />
+              <CloudUpload sx={{ fontSize: 40, opacity: 0.6 }} aria-hidden="true" />
               <Typography variant="subtitle1" sx={{ mt: 1 }}>
                 Drag &amp; drop your CSV or TSV here
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                or click to browse
+                or press Enter / click to browse
               </Typography>
             </Box>
 
@@ -128,9 +143,14 @@ export function CsvImportDialog({
               rows={8}
               variant="outlined"
               fullWidth
-              placeholder="Paste your CSV/TSV content or spreadsheet cells here... (e.g. id,title,description,price)"
+              label="Paste CSV or TSV data"
+              placeholder={
+                'Paste your CSV/TSV content or spreadsheet cells here... ' +
+                '(e.g. name,category,price,description)'
+              }
               value={pastedText}
               onChange={(e) => onPastedTextChange(e.target.value)}
+              inputProps={{ 'aria-label': 'Paste CSV or TSV data' }}
               sx={{
                 '& .MuiInputBase-input': {
                   fontFamily: 'monospace',
@@ -144,7 +164,16 @@ export function CsvImportDialog({
         {uploadMode === 'bulk' && (
           <Box sx={{ mb: 3 }}>
             <Box
+              role="button"
+              tabIndex={0}
+              aria-label="Choose or drop multiple CSVs or an Excel workbook"
               onClick={() => bulkInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  bulkInputRef.current?.click();
+                }
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setBulkDragOver(true);
@@ -163,6 +192,10 @@ export function CsvImportDialog({
                 cursor: 'pointer',
                 transition: 'all .15s',
                 bgcolor: (t) => (bulkDragOver ? t.palette.action.hover : 'transparent'),
+                '&:focus-visible': (t) => ({
+                  outline: `2px solid ${t.palette.primary.main}`,
+                  outlineOffset: 2,
+                }),
               }}
             >
               <input

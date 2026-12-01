@@ -6,7 +6,7 @@ export function LogicGatesList({ gates }) {
   return (
     <Stack spacing={2}>
       {(gates || []).map((g, idx) => (
-        <Paper key={idx} variant="outlined" sx={{ p: 2 }}>
+        <Paper key={`${g.rank}-${g.candidate_name || idx}`} variant="outlined" sx={{ p: 2 }}>
           <Typography variant="subtitle2" fontWeight={700}>
             Rank #{g.rank}: {g.candidate_name} ({g.status})
           </Typography>

@@ -181,8 +181,16 @@ export function useBatchProcess() {
 
   const cancelSinglePreview = () => {
     setPreviewData(null);
-    setFile(null);
-    setPastedText('');
+  };
+
+  const updatePreviewDomain = (nextDomain) => {
+    setDomain(nextDomain);
+    setPreviewData((prev) => (prev ? { ...prev, domain: nextDomain } : prev));
+  };
+
+  const updatePreviewTask = (nextTask) => {
+    setTask(nextTask);
+    setPreviewData((prev) => (prev ? { ...prev, task: nextTask } : prev));
   };
 
   const pickBulkFiles = (fileList) => {
@@ -333,6 +341,8 @@ export function useBatchProcess() {
     confirmCsvImport,
     startSingleJob,
     cancelSinglePreview,
+    updatePreviewDomain,
+    updatePreviewTask,
     pickBulkFiles,
     confirmBulkImport,
     updatePendingJob,

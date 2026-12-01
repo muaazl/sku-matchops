@@ -1,8 +1,11 @@
 import { styled } from '@mui/material/styles';
 
-const StyledMain = styled('main')(({ theme }) => ({
+const StyledMain = styled('div')(({ theme }) => ({
   height: '100vh',
   scrollBehavior: 'smooth',
+  '@media (prefers-reduced-motion: reduce)': {
+    scrollBehavior: 'auto',
+  },
   scrollbarWidth: 'thin',
 
   '& *::-webkit-scrollbar': {

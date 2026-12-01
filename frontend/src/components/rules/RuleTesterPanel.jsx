@@ -4,17 +4,25 @@ import { Box, Button, Chip, TextField, Typography } from '@mui/material';
 import { AutoAwesome, PlayArrow, Science } from '@mui/icons-material';
 import { JsonBlock } from '../common/JsonBlock';
 
-export function RuleTesterPanel({ sample, onSampleChange, onAutoGenerate, onRunTest, isTesting, testResult }) {
+export function RuleTesterPanel({
+  sample,
+  sampleError,
+  onSampleChange,
+  onAutoGenerate,
+  onRunTest,
+  isTesting,
+  testResult,
+}) {
   return (
     <>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
         <Typography variant="subtitle2" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Science sx={{ fontSize: 16 }} /> Test against sample
+          <Science sx={{ fontSize: 16 }} aria-hidden="true" /> Test against sample
         </Typography>
         <Button
           size="small"
           variant="text"
-          startIcon={<AutoAwesome sx={{ fontSize: 14 }} />}
+          startIcon={<AutoAwesome sx={{ fontSize: 14 }} aria-hidden="true" />}
           onClick={onAutoGenerate}
           sx={{ textTransform: 'none', fontWeight: 600 }}
         >
@@ -28,23 +36,26 @@ export function RuleTesterPanel({ sample, onSampleChange, onAutoGenerate, onRunT
         size="small"
         value={sample}
         onChange={(e) => onSampleChange(e.target.value)}
+        error={Boolean(sampleError)}
+        helperText={sampleError || ''}
+        inputProps={{ 'aria-label': 'Sample SKU JSON' }}
         sx={{ fontFamily: 'monospace', '& textarea': { fontFamily: 'monospace', fontSize: 13 } }}
       />
       <Button
         variant="outlined"
         color="inherit"
         disabled={isTesting}
-        startIcon={<PlayArrow sx={{ fontSize: 14 }} />}
+        startIcon={<PlayArrow sx={{ fontSize: 14 }} aria-hidden="true" />}
         onClick={onRunTest}
         sx={{ mt: 1.5 }}
       >
-        Run test
+        {isTesting ? 'Running…' : 'Run test'}
       </Button>
       {testResult && (
         <Box sx={{ mt: 2 }}>
           <Chip
             size="small"
-            label={testResult.fires ? 'Rule fires ✓' : 'Rule does not fire'}
+            label={testResult.fires ? 'Rule fires' : 'Rule does not fire'}
             color={testResult.fires ? 'success' : 'default'}
             sx={{ mb: 1 }}
           />
@@ -57,6 +68,7 @@ export function RuleTesterPanel({ sample, onSampleChange, onAutoGenerate, onRunT
 
 RuleTesterPanel.propTypes = {
   sample: PropTypes.string.isRequired,
+  sampleError: PropTypes.string,
   onSampleChange: PropTypes.func.isRequired,
   onAutoGenerate: PropTypes.func.isRequired,
   onRunTest: PropTypes.func.isRequired,

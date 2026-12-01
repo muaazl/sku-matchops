@@ -49,20 +49,7 @@ export default function Jobs() {
   });
 
   const handleRowClick = (row) => {
-    if (['running', 'queued'].includes(row.status)) {
-      setModalJobId(row.id);
-    } else if (row.status === 'completed') {
-      navigate('/sku-results', { state: { jobId: row.id } });
-    } else {
-      setConfirm({
-        open: true,
-        title: 'Job Not Completed Fully',
-        message: `Job ${row.id} (${row.target_sheet || row.sheet_name || 'N/A'}) had a status of '${
-          row.status
-        }' and was not processed fully. Would you like to rerun it?`,
-        onConfirm: () => retryJob(row.id),
-      });
-    }
+    setModalJobId(row.id);
   };
 
   return (
@@ -103,6 +90,9 @@ export default function Jobs() {
                         to: { transform: 'rotate(360deg)' },
                       },
                       animation: 'spin 0.9s linear infinite',
+                      '@media (prefers-reduced-motion: reduce)': {
+                        animation: 'none',
+                      },
                     }),
                   }}
                 />
@@ -116,8 +106,16 @@ export default function Jobs() {
       />
       <Box sx={{ mb: 3 }}>
         {isError && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error.message}
+          <Alert
+            severity="error"
+            sx={{ mb: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            {error?.message || 'Failed to load jobs.'}
           </Alert>
         )}
         <JobsTable
@@ -176,6 +174,18 @@ export default function Jobs() {
             navigate('/jobs', { replace: true });
           }
         }}
+        onViewResults={(id) => {
+          setModalJobId(null);
+          navigate('/sku-results', { state: { jobId: id } });
+        }}
+        onRetry={(id) =>
+          setConfirm({
+            open: true,
+            title: 'Retry Job',
+            message: `Are you sure you want to retry Job ${id}?`,
+            onConfirm: () => retryJob(id),
+          })
+        }
       />
     </PageContainer>
   );

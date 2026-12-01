@@ -1,7 +1,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Button, Table, TableCell, TablePagination, TableRow } from '@mui/material';
-import { Label } from '@mui/icons-material';
+import { Button, IconButton, Table, TableCell, TablePagination, TableRow } from '@mui/material';
+import { InfoOutlined, Label } from '@mui/icons-material';
 import { formatGenericKeywords } from '../../utils/formatters';
 import { EmptyState } from '../common/EmptyState';
 import {
@@ -26,7 +26,8 @@ export function ProcessedSkusTable({
   onPageChange,
   onRowsPerPageChange,
 }) {
-  const colSpan = 4;
+  const hasDomainColumn = domain === 'market' || domain === 'food';
+  const colSpan = hasDomainColumn ? 5 : 4;
 
   return (
     <StyledTableContainer>
@@ -35,9 +36,12 @@ export function ProcessedSkusTable({
           <TableRow>
             <StyledHeaderCell>SKU Name</StyledHeaderCell>
             {domain === 'market' && <StyledHeaderCell width="15%">Categories</StyledHeaderCell>}
-            <StyledHeaderCell width="45%">Generic Keywords</StyledHeaderCell>
+            <StyledHeaderCell width="42%">Generic Keywords</StyledHeaderCell>
             <StyledHeaderCell width="15%">Basic Type</StyledHeaderCell>
             {domain === 'food' && <StyledHeaderCell width="12%">Region</StyledHeaderCell>}
+            <StyledHeaderCell width="8%" align="right">
+              Details
+            </StyledHeaderCell>
           </TableRow>
         </StyledTableHead>
         <StyledTableBody>
@@ -72,12 +76,33 @@ export function ProcessedSkusTable({
             </StyledTableRow>
           ) : (
             skus.map((row) => (
-              <StyledTableRow key={row.id} hover onClick={() => onSelectSku(row)} sx={{ cursor: 'pointer' }}>
+              <StyledTableRow
+                key={row.id}
+                hover
+                tabIndex={0}
+                onClick={() => onSelectSku(row)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onSelectSku(row);
+                  }
+                }}
+                sx={{ cursor: 'pointer' }}
+              >
                 <TableCell>{row.sku_name}</TableCell>
                 {domain === 'market' && <TableCell>{row.category}</TableCell>}
                 <TableCell>{formatGenericKeywords(row.generic_keywords)}</TableCell>
                 <TableCell>{row.basic_type}</TableCell>
                 {domain === 'food' && <TableCell>{row.region}</TableCell>}
+                <TableCell align="right" onClick={(e) => e.stopPropagation()}>
+                  <IconButton
+                    aria-label={`View details for ${row.sku_name}`}
+                    onClick={() => onSelectSku(row)}
+                    sx={{ color: 'text.secondary', minWidth: 36, minHeight: 36 }}
+                  >
+                    <InfoOutlined sx={{ fontSize: 18 }} />
+                  </IconButton>
+                </TableCell>
               </StyledTableRow>
             ))
           )}
@@ -85,7 +110,7 @@ export function ProcessedSkusTable({
       </Table>
 
       <TablePagination
-        rowsPerPageOptions={[100, 250, 500, 800]}
+        rowsPerPageOptions={[25, 50, 100, 250]}
         component="div"
         count={totalSkus}
         rowsPerPage={rowsPerPage}

@@ -1,11 +1,11 @@
 import React from 'react';
-import { alpha, styled, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
-import { DarkMode, LightMode } from '@mui/icons-material';
+import { styled, ToggleButton, ToggleButtonGroup, Tooltip } from '@mui/material';
+import { Contrast, DarkMode, LightMode } from '@mui/icons-material';
 import { useColorMode } from '../../hooks/useColorMode';
 
 const StyledToggleButtonGroup = styled(ToggleButtonGroup)(({ theme }) => ({
   borderRadius: `${theme.shape.borderRadius}px`,
-  border: `0.5px solid ${theme.palette.divider}`,
+  border: `1px solid ${theme.palette.divider}`,
   background: theme.palette.background.default,
   padding: '2px',
 }));
@@ -13,54 +13,58 @@ const StyledToggleButtonGroup = styled(ToggleButtonGroup)(({ theme }) => ({
 const StyledToggleButton = styled(ToggleButton)(({ theme }) => ({
   display: 'flex',
   flex: '1 1 0',
-  minWidth: '48px',
-  maxWidth: '60px',
-  height: '28px',
-  padding: '6px 12px',
+  minWidth: '40px',
+  height: '36px',
+  padding: '6px 10px',
   justifyContent: 'center',
   alignItems: 'center',
   border: 'none',
   background: 'transparent',
+  color: theme.palette.text.secondary,
   '&.Mui-selected': {
     borderRadius: theme.shape.borderRadius,
-    border: `1px solid ${alpha(theme.palette.divider, 0.12)}`,
+    border: `1px solid ${theme.palette.divider}`,
     background: theme.palette.background.paper,
+    color: theme.palette.text.primary,
   },
-}));
-
-const StyledIcon = styled('div')(() => ({
-  width: '20px',
-  height: '20px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
 }));
 
 export default function ColorModeToggle() {
   const { colorMode, setColorMode } = useColorMode();
 
-  const handleModeChange = (event, newMode) => {
+  const handleModeChange = (_event, newMode) => {
     if (newMode !== null) {
       setColorMode(newMode);
     }
   };
 
-  const toggleValue = colorMode === 'high-contrast' ? 'dark' : colorMode;
-
   return (
-    <StyledToggleButtonGroup value={toggleValue} exclusive onChange={handleModeChange} size="small">
-      <StyledToggleButton value="dark">
+    <StyledToggleButtonGroup
+      value={colorMode}
+      exclusive
+      onChange={handleModeChange}
+      size="small"
+      aria-label="Color theme mode"
+    >
+      <StyledToggleButton value="dark" aria-label="Dark Mode">
         <Tooltip title="Dark Mode">
-          <StyledIcon>
-            <DarkMode sx={{ fontSize: 20 }} />
-          </StyledIcon>
+          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <DarkMode sx={{ fontSize: 18 }} />
+          </span>
         </Tooltip>
       </StyledToggleButton>
-      <StyledToggleButton value="light">
+      <StyledToggleButton value="light" aria-label="Light Mode">
         <Tooltip title="Light Mode">
-          <StyledIcon>
-            <LightMode sx={{ fontSize: 20 }} />
-          </StyledIcon>
+          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <LightMode sx={{ fontSize: 18 }} />
+          </span>
+        </Tooltip>
+      </StyledToggleButton>
+      <StyledToggleButton value="high-contrast" aria-label="High Contrast Mode">
+        <Tooltip title="High Contrast Mode">
+          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Contrast sx={{ fontSize: 18 }} />
+          </span>
         </Tooltip>
       </StyledToggleButton>
     </StyledToggleButtonGroup>

@@ -1,6 +1,6 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Button, Card, Collapse, Grid, InputAdornment, Stack, TextField } from '@mui/material';
+import { Button, Card, Chip, Collapse, Grid, InputAdornment, Stack, TextField } from '@mui/material';
 import { Search, Tune } from '@mui/icons-material';
 import { getCatalogDatasets } from '../../utils/catalogUtils';
 
@@ -29,20 +29,32 @@ export function CatalogFilterBar({
 }) {
   const datasets = getCatalogDatasets(domain);
   const currentDatasetLabel = datasets.find((d) => d.id === dataset)?.label || 'dataset';
+  const activeCount = [
+    priceMin,
+    priceMax,
+    region,
+    category,
+    genericKeywordsContains,
+    brandFilter,
+    basicTypeFilter,
+  ].filter(Boolean).length;
+  const priceRangeInvalid = Boolean(priceMin && priceMax && Number(priceMin) > Number(priceMax));
 
   return (
     <Card sx={{ p: 2, mb: 3 }}>
-      <Stack direction="row" spacing={2} sx={{ width: '100%' }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ width: '100%' }}>
         <TextField
           size="small"
+          label="Search"
           placeholder={`Search ${currentDatasetLabel}...`}
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
+          inputProps={{ 'aria-label': `Search ${currentDatasetLabel}` }}
           sx={{ flexGrow: 1 }}
           InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search sx={{ fontSize: 16 }} />
+            endAdornment: (
+              <InputAdornment position="end">
+                <Search sx={{ fontSize: 16 }} aria-hidden="true" />
               </InputAdornment>
             ),
           }}
@@ -51,9 +63,13 @@ export function CatalogFilterBar({
         {dataset === 'catalog' && (
           <Button
             variant="outlined"
-            color={showFilters ? 'primary' : 'inherit'}
-            startIcon={<Tune sx={{ fontSize: 16 }} />}
+            color={showFilters || activeCount > 0 ? 'primary' : 'inherit'}
+            startIcon={<Tune sx={{ fontSize: 16 }} aria-hidden="true" />}
+            endIcon={
+              activeCount > 0 ? <Chip size="small" label={activeCount} color="primary" sx={{ height: 20 }} /> : null
+            }
             onClick={onToggleFilters}
+            sx={{ minHeight: 40, flexShrink: 0 }}
           >
             Filters
           </Button>
@@ -69,6 +85,8 @@ export function CatalogFilterBar({
               label="Min Price"
               type="number"
               value={priceMin}
+              error={priceRangeInvalid}
+              helperText={priceRangeInvalid ? 'Min price exceeds Max price' : ''}
               onChange={(e) => onPriceMinChange(e.target.value)}
             />
           </Grid>
@@ -79,6 +97,7 @@ export function CatalogFilterBar({
               label="Max Price"
               type="number"
               value={priceMax}
+              error={priceRangeInvalid}
               onChange={(e) => onPriceMaxChange(e.target.value)}
             />
           </Grid>

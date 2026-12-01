@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Box, Button, CircularProgress, Grid, Stack, Tab, Tabs } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Grid, Stack, Tab, Tabs } from '@mui/material';
 import { Refresh, Search } from '@mui/icons-material';
 import { CatalogDataTable } from '../components/catalog/CatalogDataTable';
 import { CatalogFilterBar } from '../components/catalog/CatalogFilterBar';
@@ -56,6 +56,9 @@ export default function CatalogSearch() {
     summaryStats,
     data,
     isLoading,
+    isError,
+    error,
+    refetch,
     isChecking,
     isSyncing,
     diffData,
@@ -119,11 +122,17 @@ export default function CatalogSearch() {
         title="Catalog Search"
         subtitle="Explore, search, and audit reference catalogs, keywords, brands/flavors, and dynamic mappings."
         actions={
-          <Stack direction="row" spacing={1.5}>
+          <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
             <Button
               variant="outlined"
               color="primary"
-              startIcon={isChecking ? <CircularProgress size={16} color="inherit" /> : <Search sx={{ fontSize: 16 }} />}
+              startIcon={
+                isChecking ? (
+                  <CircularProgress size={16} color="inherit" aria-hidden="true" />
+                ) : (
+                  <Search sx={{ fontSize: 16 }} aria-hidden="true" />
+                )
+              }
               disabled={isChecking || isSyncing}
               onClick={checkSync}
             >
@@ -132,7 +141,13 @@ export default function CatalogSearch() {
             <Button
               variant="contained"
               color="primary"
-              startIcon={isSyncing ? <CircularProgress size={16} color="inherit" /> : <Refresh sx={{ fontSize: 16 }} />}
+              startIcon={
+                isSyncing ? (
+                  <CircularProgress size={16} color="inherit" aria-hidden="true" />
+                ) : (
+                  <Refresh sx={{ fontSize: 16 }} aria-hidden="true" />
+                )
+              }
               disabled={isSyncing}
               onClick={() => setConfirmOpen(true)}
             >
@@ -141,6 +156,20 @@ export default function CatalogSearch() {
           </Stack>
         }
       />
+
+      {isError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        >
+          {error?.message || 'Failed to load catalog data.'}
+        </Alert>
+      )}
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
         <Tabs
@@ -153,6 +182,7 @@ export default function CatalogSearch() {
           }}
           indicatorColor="primary"
           textColor="primary"
+          aria-label="Catalog domain"
         >
           <Tab label="Market Domain" value="market" sx={{ fontWeight: 600, textTransform: 'capitalize' }} />
           <Tab label="Food Domain" value="food" sx={{ fontWeight: 600, textTransform: 'capitalize' }} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Box, Button, MenuItem, TextField } from '@mui/material';
+import { Alert, Box, Button, MenuItem, TextField } from '@mui/material';
 import { Refresh } from '@mui/icons-material';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
@@ -21,9 +21,14 @@ export default function Requests() {
     requests,
     isLoading,
     isFetching,
+    isError,
+    error,
     refetch,
     selectedDetail,
     isDetailLoading,
+    isDetailError,
+    detailError,
+    refetchDetail,
     parsedHeaders,
     parsedQueryParams,
   } = useApiRequests({ pathQuery, status, selectedId: selectedRow?.id });
@@ -46,9 +51,12 @@ export default function Requests() {
           <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
             <TextField
               size="small"
+              label="Path"
               placeholder="Filter by path…"
               value={pathQuery}
               onChange={(e) => setPathQuery(e.target.value)}
+              inputProps={{ 'aria-label': 'Filter requests by path' }}
+              sx={{ width: { xs: '100%', sm: 200 } }}
             />
             <TextField
               size="small"
@@ -56,7 +64,7 @@ export default function Requests() {
               label="Status"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              sx={{ width: 120 }}
+              sx={{ width: { xs: '100%', sm: 120 } }}
             >
               {REQUEST_STATUS_OPTIONS.map((s) => (
                 <MenuItem key={s} value={s}>
@@ -81,6 +89,9 @@ export default function Requests() {
                         to: { transform: 'rotate(360deg)' },
                       },
                       animation: 'spin 0.9s linear infinite',
+                      '@media (prefers-reduced-motion: reduce)': {
+                        animation: 'none',
+                      },
                     }),
                   }}
                 />
@@ -92,6 +103,20 @@ export default function Requests() {
           </Box>
         }
       />
+
+      {isError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        >
+          {error?.message || 'Failed to load API requests.'}
+        </Alert>
+      )}
 
       <RequestsTable
         rows={paginatedRows}
@@ -123,6 +148,9 @@ export default function Requests() {
         onClose={() => setSelectedRow(null)}
         selectedDetail={selectedDetail}
         isDetailLoading={isDetailLoading}
+        isDetailError={isDetailError}
+        detailError={detailError}
+        onRetryDetail={refetchDetail}
         parsedHeaders={parsedHeaders}
         parsedQueryParams={parsedQueryParams}
       />

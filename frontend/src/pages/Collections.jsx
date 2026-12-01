@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Alert, Button } from '@mui/material';
 import { CollectionDetailsDrawer } from '../components/collections/CollectionDetailsDrawer';
 import { CollectionsTable } from '../components/collections/CollectionsTable';
 import { PointPayloadDrawer } from '../components/collections/PointPayloadDrawer';
@@ -15,6 +16,9 @@ export default function Collections() {
     collections,
     embeddingModel,
     isLoading,
+    isError,
+    error,
+    refetch,
     collection,
     setCollection,
     query,
@@ -33,6 +37,20 @@ export default function Collections() {
         title="Collections"
         subtitle="Qdrant collections backing the matcher, with live stats and a vector search box."
       />
+
+      {isError && (
+        <Alert
+          severity="error"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => refetch()}>
+              Retry
+            </Button>
+          }
+        >
+          {error?.message || 'Failed to load vector collections.'}
+        </Alert>
+      )}
 
       <CollectionsTable collections={collections} isLoading={isLoading} onSelectCollection={setDetailsDrawer} />
 

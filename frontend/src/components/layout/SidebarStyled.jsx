@@ -52,10 +52,11 @@ export const StyledListItemButton = styled(ListItemButton, {
 
 export const StyledList = styled(List)(() => ({
   display: 'flex',
-  padding: '24px 12px 0 12px',
+  padding: '16px 12px 0 12px',
   flexDirection: 'column',
-  alignItems: 'flex-start',
-  flex: '1 0 0',
+  alignItems: 'stretch',
+  flex: '1 1 auto',
+  overflowY: 'auto',
   alignSelf: 'stretch',
 }));
 
@@ -79,7 +80,7 @@ export const StyledSidebarFooterListItem = styled(ListItem)(() => ({
 export const StyledSidebarFooterText = styled(Typography)(({ theme }) => ({
   color: theme.palette.text.secondary,
   fontFeatureSettings: "'ss01' on, 'ss05' on, 'ss06' on, 'liga' off, 'clig' off",
-  fontFamily: 'Mona Sans, sans-serif',
+  fontFamily: theme.typography.fontFamily,
   fontSize: '12px',
   fontStyle: 'normal',
   fontWeight: 400,

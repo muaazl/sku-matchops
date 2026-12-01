@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import PropTypes from 'prop-types';
 import { Box, Button, Paper, Stack, Tab, Tabs } from '@mui/material';
 import { ArrowBack } from '@mui/icons-material';
@@ -32,8 +32,19 @@ const PIPELINE_TABS = [
   '6. Raw API JSON Inspector',
 ];
 
-export default function AuditTelemetryView({ auditTrace, sku, domain, task, resultTask, onBack }) {
+export default function AuditTelemetryView({
+  auditTrace,
+  sku,
+  price,
+  category,
+  description,
+  domain,
+  task,
+  resultTask,
+  onBack,
+}) {
   const [auditTab, setAuditTab] = useState(0);
+  const tabPrefix = useId();
 
   if (!auditTrace) return null;
 
@@ -64,6 +75,9 @@ export default function AuditTelemetryView({ auditTrace, sku, domain, task, resu
         <AuditSummaryCard
           auditTrace={auditTrace}
           sku={sku}
+          price={price}
+          category={category}
+          description={description}
           domain={domain}
           auditTask={auditTask}
           isClassifierAudit={isClassifierAudit}
@@ -77,13 +91,24 @@ export default function AuditTelemetryView({ auditTrace, sku, domain, task, resu
             textColor="primary"
             variant="scrollable"
             scrollButtons="auto"
+            aria-label="Audit telemetry sections"
           >
-            {tabLabels.map((label) => (
-              <Tab key={label} label={label} />
+            {tabLabels.map((label, idx) => (
+              <Tab
+                key={label}
+                id={`${tabPrefix}-tab-${idx}`}
+                aria-controls={`${tabPrefix}-panel-${idx}`}
+                label={label}
+              />
             ))}
           </Tabs>
 
-          <Box sx={{ p: 3 }}>
+          <Box
+            role="tabpanel"
+            id={`${tabPrefix}-panel-${auditTab}`}
+            aria-labelledby={`${tabPrefix}-tab-${auditTab}`}
+            sx={{ p: 3 }}
+          >
             {isClassifierAudit && <ClassifierAuditTabs auditTrace={auditTrace} activeTab={auditTab} />}
             {isMatcherAudit && <MatcherAuditTabs auditTrace={auditTrace} activeTab={auditTab} />}
             {isPipelineAudit && <PipelineAuditTabs auditTrace={auditTrace} activeTab={auditTab} />}
@@ -97,6 +122,9 @@ export default function AuditTelemetryView({ auditTrace, sku, domain, task, resu
 AuditTelemetryView.propTypes = {
   auditTrace: PropTypes.object,
   sku: PropTypes.string,
+  price: PropTypes.string,
+  category: PropTypes.string,
+  description: PropTypes.string,
   domain: PropTypes.string,
   task: PropTypes.string,
   resultTask: PropTypes.string,

@@ -1,8 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
 import { deleteRule, getRules, reorderRules, saveRule, testRule } from '../services/ruleApiService';
 import { EMPTY_RULES, generateSampleForRule, normalizeConditions } from '../utils/ruleUtils';
+
+function omitRowUid(item) {
+  const copy = { ...item };
+  delete copy._uid;
+  return copy;
+}
+
+function stripEditorIds(rule) {
+  if (!rule) return rule;
+  return {
+    ...rule,
+    conditions: (rule.conditions || []).map(omitRowUid),
+    actions: (rule.actions || []).map(omitRowUid),
+  };
+}
 
 export function useRules({ domain, page, rowsPerPage }) {
   const { enqueueSnackbar } = useSnackbar();
@@ -10,11 +25,19 @@ export function useRules({ domain, page, rowsPerPage }) {
 
   const [editing, setEditing] = useState(null);
   const [sample, setSample] = useState('{\n  "sku_name": "Red Bull Energy Drink 250ml",\n  "domain": "market"\n}');
+  const [sampleError, setSampleError] = useState('');
   const [testResult, setTestResult] = useState(null);
   const [localRules, setLocalRules] = useState([]);
   const [draggedIndex, setDraggedIndex] = useState(null);
+  const didDropRef = useRef(false);
 
-  const { data: serverRules = EMPTY_RULES, isLoading } = useQuery({
+  const {
+    data: serverRules = EMPTY_RULES,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['rules', domain],
     queryFn: () => getRules({ ...(domain !== 'all' && { domain }) }),
   });
@@ -35,7 +58,10 @@ export function useRules({ domain, page, rowsPerPage }) {
       queryClient.invalidateQueries({ queryKey: ['rules'] });
       enqueueSnackbar('Rules reordered successfully', { variant: 'success' });
     },
-    onError: (err) => enqueueSnackbar(`Reorder failed: ${err.message}`, { variant: 'error' }),
+    onError: (err) => {
+      setLocalRules(filtered);
+      enqueueSnackbar(`Reorder failed: ${err.message}`, { variant: 'error' });
+    },
   });
 
   const saveMutation = useMutation({
@@ -69,6 +95,7 @@ export function useRules({ domain, page, rowsPerPage }) {
 
   const handleDragStart = (e, index) => {
     const actualIndex = page * rowsPerPage + index;
+    didDropRef.current = false;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', actualIndex);
     const rowEl = e.currentTarget.closest('tr');
@@ -89,8 +116,17 @@ export function useRules({ domain, page, rowsPerPage }) {
     setDraggedIndex(actualIndex);
   };
 
+  const handleDrop = (e) => {
+    e.preventDefault();
+    didDropRef.current = true;
+  };
+
   const handleDragEnd = () => {
     setDraggedIndex(null);
+    if (!didDropRef.current) {
+      setLocalRules(filtered);
+      return;
+    }
     const initialIds = filtered.map((r) => r.rule_id).join(',');
     const newIds = localRules.map((r) => r.rule_id).join(',');
     if (initialIds !== newIds) {
@@ -100,21 +136,42 @@ export function useRules({ domain, page, rowsPerPage }) {
     }
   };
 
+  const moveRulePriority = (ruleId, direction) => {
+    const idx = localRules.findIndex((r) => r.rule_id === ruleId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= localRules.length) return;
+    const updated = [...localRules];
+    const [moved] = updated.splice(idx, 1);
+    updated.splice(targetIdx, 0, moved);
+    setLocalRules(updated);
+    reorderMutation.mutate({
+      ordered_rule_ids: updated.map((r) => r.rule_id),
+    });
+  };
+
+  const updateSample = (nextSample) => {
+    setSample(nextSample);
+    if (sampleError) setSampleError('');
+  };
+
   const runRuleTest = () => {
     let parsed;
     try {
       parsed = JSON.parse(sample);
-    } catch {
-      enqueueSnackbar('Sample is not valid JSON', { variant: 'error' });
+      setSampleError('');
+    } catch (err) {
+      setSampleError(err?.message || 'Invalid JSON syntax');
       return;
     }
-    testMutation.mutate({ rule: editing, sampleRecord: parsed });
+    testMutation.mutate({ rule: stripEditorIds(editing), sampleRecord: parsed });
   };
 
   const autoGenerateSample = (rule) => {
     const sampleObj = generateSampleForRule(rule);
     if (!sampleObj) return;
     setSample(JSON.stringify(sampleObj, null, 2));
+    setSampleError('');
     enqueueSnackbar('Auto-generated test sample matching rule conditions', { variant: 'info' });
   };
 
@@ -131,27 +188,50 @@ export function useRules({ domain, page, rowsPerPage }) {
     });
   };
 
+  const saveEditedRule = () => {
+    if (!editing) return;
+    if (!editing.description?.trim()) {
+      enqueueSnackbar('Please enter a rule description', { variant: 'warning' });
+      return;
+    }
+    if (!editing.conditions?.length || editing.conditions.some((c) => !String(c.value ?? '').trim())) {
+      enqueueSnackbar('Each condition must have a value', { variant: 'warning' });
+      return;
+    }
+    if (!editing.actions?.length || editing.actions.some((a) => !String(a.value ?? '').trim())) {
+      enqueueSnackbar('Each action must have a value', { variant: 'warning' });
+      return;
+    }
+    saveMutation.mutate(stripEditorIds(editing));
+  };
+
   return {
     filtered,
     localRules,
     isLoading,
+    isError,
+    error,
+    refetch,
     draggedIndex,
     editing,
     setEditing,
     sample,
-    setSample,
+    sampleError,
+    setSample: updateSample,
     testResult,
     setTestResult,
     isSaving: saveMutation.isPending,
     isDeleting: deleteMutation.isPending,
     isTesting: testMutation.isPending,
-    saveEditedRule: () => saveMutation.mutate(editing),
+    saveEditedRule,
     deleteRuleById: (id) => deleteMutation.mutate(id),
     runRuleTest,
     autoGenerateSample,
     updateConditions,
     handleDragStart,
     handleDragOver,
+    handleDrop,
     handleDragEnd,
+    moveRulePriority,
   };
 }

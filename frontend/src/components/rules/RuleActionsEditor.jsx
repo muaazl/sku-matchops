@@ -4,6 +4,7 @@ import { Box, Button, IconButton, MenuItem, Stack, TextField, Tooltip } from '@m
 import { alpha } from '@mui/material/styles';
 import { Add, DeleteOutline } from '@mui/icons-material';
 import { ACTION_LABELS, ACTION_TYPES } from '../../utils/constants';
+import { createRowUid } from '../../utils/ruleUtils';
 import TagAutocomplete from './TagAutocomplete';
 
 export function RuleActionsEditor({ actions, ruleDomain, onUpdateActions }) {
@@ -11,7 +12,7 @@ export function RuleActionsEditor({ actions, ruleDomain, onUpdateActions }) {
     <Stack spacing={1.25}>
       {actions.map((a, i) => (
         <Box
-          key={i}
+          key={a._uid || `act-${i}`}
           sx={{
             p: 1,
             borderRadius: 1.5,
@@ -49,6 +50,7 @@ export function RuleActionsEditor({ actions, ruleDomain, onUpdateActions }) {
                 next[i] = { ...a, action_type: e.target.value };
                 onUpdateActions(next);
               }}
+              inputProps={{ 'aria-label': `Action ${i + 1} type` }}
               sx={{ width: { xs: '100%', sm: 215 }, flexShrink: 0 }}
             >
               {ACTION_TYPES.map((t) => (
@@ -87,7 +89,9 @@ export function RuleActionsEditor({ actions, ruleDomain, onUpdateActions }) {
         variant="outlined"
         startIcon={<Add sx={{ fontSize: 14 }} />}
         sx={{ alignSelf: 'flex-start' }}
-        onClick={() => onUpdateActions([...actions, { action_type: 'set_basic_type', value: '' }])}
+        onClick={() =>
+          onUpdateActions([...actions, { _uid: createRowUid('act'), action_type: 'set_basic_type', value: '' }])
+        }
       >
         Add action
       </Button>

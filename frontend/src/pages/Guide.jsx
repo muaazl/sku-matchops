@@ -1,10 +1,21 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { Box, Chip, Divider, Grid, Stack, Table, TableCell, TableRow, Typography } from '@mui/material';
-import { ArrowForward, Explore, Label, Restaurant, ShoppingBasket, Speed, Storefront } from '@mui/icons-material';
+import {
+  ArrowForward,
+  Explore,
+  Label,
+  Memory,
+  Restaurant,
+  ShoppingBasket,
+  Speed,
+  Storefront,
+  Tune,
+} from '@mui/icons-material';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { SectionCard } from '../components/common/SectionCard';
+import { StatusChip } from '../components/common/StatusChip';
 import {
   StyledHeaderCell,
   StyledTableBody,
@@ -58,15 +69,24 @@ export default function Guide() {
             sx={{ py: 2, flexWrap: 'wrap', rowGap: 2 }}
           >
             <FlowChip label='"Egg Roll"' sub="SKU name" />
-            <ArrowForward sx={{ fontSize: 18, opacity: 0.5 }} />
+            <ArrowForward
+              aria-hidden="true"
+              sx={{ fontSize: 18, opacity: 0.5, transform: { xs: 'rotate(90deg)', sm: 'none' } }}
+            />
             <FlowChip label="Short Eats → Rolls → Egg Roll" sub="Generic Keyword (broad → specific)" />
-            <ArrowForward sx={{ fontSize: 18, opacity: 0.5 }} />
+            <ArrowForward
+              aria-hidden="true"
+              sx={{ fontSize: 18, opacity: 0.5, transform: { xs: 'rotate(90deg)', sm: 'none' } }}
+            />
             <FlowChip label="Rolls" sub="Basic Type" />
-            <ArrowForward sx={{ fontSize: 18, opacity: 0.5 }} />
+            <ArrowForward
+              aria-hidden="true"
+              sx={{ fontSize: 18, opacity: 0.5, transform: { xs: 'rotate(90deg)', sm: 'none' } }}
+            />
             <FlowChip label="Sri Lankan" sub="Region" />
           </Stack>
 
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2, maxWidth: '68ch', lineHeight: 1.6 }}>
             The <strong>Generic Keyword</strong> stack always runs from the broadest bucket down to the most specific
             name — that ordering is what lets search and matching work at any level of granularity. The{' '}
             <strong>Basic Type</strong> is the single canonical name for the dish/product family, and{' '}
@@ -108,7 +128,7 @@ export default function Guide() {
             <SectionCard
               icon={Speed}
               title="Confidence & status"
-              subheader="What AUTO / REVIEW / LOW mean for a tag you see in the Dashboard or Interactive tools"
+              subheader="Per-tag AUTO / REVIEW / LOW tiers shown in Interactive, Audit, and Tag Breakdown"
               contentSx={{ pt: 0 }}
             >
               <StyledTableContainer>
@@ -124,9 +144,11 @@ export default function Guide() {
                     {STATUS_ROWS.map((row) => (
                       <StyledTableRow key={row.status}>
                         <TableCell>
-                          <Chip size="small" label={row.status} color={row.color} />
+                          <StatusChip status={row.status} />
                         </TableCell>
-                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{row.range}</TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                          {row.range}
+                        </TableCell>
                         <TableCell>
                           <Typography variant="body2" color="text.secondary">
                             {row.meaning}
@@ -171,7 +193,7 @@ export default function Guide() {
               subheader="Basic Type + Generic Keyword + Region"
               contentSx={{ pt: 0 }}
             >
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch', lineHeight: 1.6 }}>
                 {'Food SKUs are tagged by cuisine — e.g. a '}
                 <em>Chicken Kottu</em>
                 {' gets Basic Type '}
@@ -190,7 +212,7 @@ export default function Guide() {
               subheader="Basic Type + Generic Keyword + Category"
               contentSx={{ pt: 0 }}
             >
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch', lineHeight: 1.6 }}>
                 Market (grocery/retail) SKUs replace Region with <strong>Category</strong> — e.g. <strong>Dairy</strong>
                 , <strong>Snacks</strong>, <strong>Beverages</strong> — since retail products aren&apos;t defined by
                 cuisine of origin, but by the shelf/aisle they&apos;d sit on.
@@ -205,7 +227,7 @@ export default function Guide() {
           subheader="Sometimes the Region tag comes from the restaurant brand itself, not just the SKU name"
           contentSx={{ pt: 0 }}
         >
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2, maxWidth: '68ch', lineHeight: 1.6 }}>
             A generic name like &quot;Chicken Fried Rice&quot; doesn&apos;t say much about cuisine on its own — but if
             it&apos;s sold at an outlet that&apos;s already known to be, say, an Italian restaurant, that context can
             drive the Region tag directly.
@@ -231,6 +253,38 @@ export default function Guide() {
             </Table>
           </StyledTableContainer>
         </SectionCard>
+
+        <Grid container spacing={3}>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <SectionCard
+              icon={Tune}
+              title="Rules Engine overrides"
+              subheader="Deterministic IF / AND / OR / NOT post-processing"
+              contentSx={{ pt: 0 }}
+            >
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch', lineHeight: 1.6 }}>
+                Rules evaluate in priority order after ML prediction. Conditions inside a group combine with{' '}
+                <strong>AND</strong> (with optional <strong>NOT</strong> negation), while <strong>OR</strong> starts an
+                alternative match branch. Active rules update predicted Basic Type, Generic Keywords, Region, or
+                Category and record <code>source: override</code>.
+              </Typography>
+            </SectionCard>
+          </Grid>
+          <Grid size={{ xs: 12, md: 6 }}>
+            <SectionCard
+              icon={Memory}
+              title="Interactive Audit Telemetry"
+              subheader="Inspecting Raw CE Score, Logic Gates, and candidate pruning"
+              contentSx={{ pt: 0 }}
+            >
+              <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '68ch', lineHeight: 1.6 }}>
+                Click <strong>Audit Result</strong> on any Interactive run to trace vector candidate pools,{' '}
+                <strong>Raw CE Score</strong> (raw Cross-Encoder logit) vs. <strong>Final CE Score</strong> (after
+                brand/flavor logic gates), and classifier fallback decisions.
+              </Typography>
+            </SectionCard>
+          </Grid>
+        </Grid>
 
         <Divider sx={{ my: 1 }} />
         <Typography variant="caption" color="text.secondary">

@@ -1,14 +1,25 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Box, Card, CardContent, CardHeader, Chip, CircularProgress, Stack, Tooltip, Typography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  CardHeader,
+  Chip,
+  CircularProgress,
+  Stack,
+  Tooltip,
+  Typography,
+} from '@mui/material';
 import { ArrowForward, AutoAwesome } from '@mui/icons-material';
 
-export function TemplateSuggestionsCard({ suggestions, loading }) {
+export function TemplateSuggestionsCard({ suggestions, loading, error }) {
   if (loading) {
     return (
       <Card>
-        <CardContent sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
-          <CircularProgress size={20} />
+        <CardContent sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 2 }} role="status" aria-live="polite">
+          <CircularProgress size={20} aria-hidden="true" />
           <Typography variant="body2" color="text.secondary">
             Searching for matching template SKU in catalog...
           </Typography>
@@ -17,17 +28,21 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
     );
   }
 
+  if (error) {
+    return <Alert severity="warning">Template suggestions could not be loaded: {error}</Alert>;
+  }
+
   if (!suggestions || !suggestions.matched) {
     return null;
   }
 
   return (
-    <Card sx={{ borderLeft: '4px solid', borderColor: 'info.main' }}>
+    <Card sx={{ border: '1px solid', borderColor: 'info.main' }}>
       <CardHeader
         title={
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <AutoAwesome sx={{ fontSize: 18, color: '#0288d1' }} />
-            <Typography variant="subtitle1" fontWeight={600}>
+            <AutoAwesome sx={{ fontSize: 18, color: 'info.main' }} aria-hidden="true" />
+            <Typography variant="subtitle1" component="h2" fontWeight={600}>
               Template-Based Suggestions
             </Typography>
           </Box>
@@ -45,23 +60,23 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
           <Typography variant="body2" fontWeight={500}>
             {suggestions.base_sku}
           </Typography>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mt: 0.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, mt: 0.5, flexWrap: 'wrap' }}>
             <Typography
               variant="caption"
               sx={{ px: 0.8, py: 0.2, bgcolor: 'action.selected', borderRadius: 0.5, fontWeight: 500 }}
             >
               {suggestions.base_entity}
             </Typography>
-            <ArrowForward sx={{ fontSize: 12, color: 'text.secondary' }} />
+            <ArrowForward sx={{ fontSize: 12, color: 'text.secondary' }} aria-hidden="true" />
             <Typography
               variant="caption"
               sx={{
                 px: 0.8,
                 py: 0.2,
-                bgcolor: 'info.light',
+                bgcolor: 'info.main',
                 color: 'info.contrastText',
                 borderRadius: 0.5,
-                fontWeight: 500,
+                fontWeight: 600,
               }}
             >
               {suggestions.new_entity}
@@ -110,9 +125,9 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
                 Suggested Generic Keywords
               </Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {suggestions.generic_keywords_info.map((info, idx) => (
+                {suggestions.generic_keywords_info.map((info) => (
                   <Tooltip
-                    key={idx}
+                    key={`${info.suggested}-${info.original || ''}`}
                     title={
                       info.status === 'exact_dictionary_match'
                         ? 'Exact match in dictionary'
@@ -154,4 +169,5 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
 TemplateSuggestionsCard.propTypes = {
   suggestions: PropTypes.object,
   loading: PropTypes.bool.isRequired,
+  error: PropTypes.string,
 };

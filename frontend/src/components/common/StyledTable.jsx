@@ -1,14 +1,14 @@
-import { alpha, styled } from '@mui/material/styles';
+import { styled } from '@mui/material/styles';
 import { TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
 
 export const StyledTableContainer = styled(TableContainer)(({ theme }) => ({
   borderRadius: '0.5rem',
-  border: `1px solid ${alpha(theme.palette.divider, 0.12)}`,
+  border: `1px solid ${theme.palette.divider}`,
 }));
 
 export const StyledTableHead = styled(TableHead)(({ theme }) => ({
   backgroundColor: theme.palette.background.default,
-  borderBottom: `1px solid ${alpha(theme.palette.divider, 0.12)}`,
+  borderBottom: `1px solid ${theme.palette.divider}`,
 }));
 
 export const StyledHeaderCell = styled(TableCell)(({ theme }) => ({
@@ -27,7 +27,7 @@ export const StyledTableBody = styled(TableBody)(({ theme }) => ({
 }));
 
 export const StyledTableRow = styled(TableRow)(({ theme }) => ({
-  borderBottom: `1px solid ${alpha(theme.palette.divider, 0.12)}`,
+  borderBottom: `1px solid ${theme.palette.divider}`,
   '&:last-child': {
     borderBottom: 'none',
   },

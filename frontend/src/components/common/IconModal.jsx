@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import { Box, Dialog, IconButton, Stack, Typography } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -17,15 +17,18 @@ export function IconModal({
   hideCloseButton = false,
 }) {
   const theme = useTheme();
+  const titleId = useId();
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      aria-labelledby={titleId}
       slotProps={{
         backdrop: {
           sx: {
             backdropFilter: 'blur(8px)',
-            backgroundColor: theme.palette.mode === 'dark' ? 'rgba(0, 0, 0, 0.6)' : 'rgba(0, 0, 0, 0.3)',
+            backgroundColor: theme.palette.backdropFill,
           },
         },
         paper: {
@@ -43,9 +46,8 @@ export function IconModal({
       {!hideCloseButton && onClose && (
         <IconButton
           onClick={onClose}
-          size="small"
           aria-label="Close dialog"
-          sx={{ position: 'absolute', top: 12, right: 12, color: 'text.secondary' }}
+          sx={{ position: 'absolute', top: 8, right: 8, color: 'text.secondary', minWidth: 44, minHeight: 44 }}
         >
           <Close sx={{ fontSize: 18 }} />
         </IconButton>
@@ -58,19 +60,19 @@ export function IconModal({
               display: 'inline-flex',
               p: 1.5,
               borderRadius: '50%',
-              backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
+              backgroundColor: theme.palette.action.hover,
               mb: 2,
             }}
           >
             {React.isValidElement(Icon) ? (
               Icon
             ) : (
-              <Icon sx={{ fontSize: 32, color: iconColor || theme.palette.text.secondary }} />
+              <Icon sx={{ fontSize: 32, color: iconColor || theme.palette.text.secondary }} aria-hidden="true" />
             )}
           </Box>
         )}
 
-        <Typography variant="h6" sx={{ fontWeight: 600, mb: description ? 1 : 0 }}>
+        <Typography id={titleId} variant="h6" component="h2" sx={{ fontWeight: 600, mb: description ? 1 : 0 }}>
           {title}
         </Typography>
 

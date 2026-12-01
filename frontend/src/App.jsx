@@ -25,7 +25,7 @@ function App() {
         <Suspense
           fallback={
             <Box sx={{ width: '100%', position: 'fixed', top: 0, left: 0, zIndex: 9999 }}>
-              <LinearProgress />
+              <LinearProgress aria-label="Loading view" />
             </Box>
           }
         >

@@ -1,6 +1,12 @@
 // Stable fallback avoids re-triggering state sync loops while rules query is loading.
 export const EMPTY_RULES = [];
 
+let nextUid = 1;
+export function createRowUid(prefix = 'row') {
+  nextUid += 1;
+  return `${prefix}_${nextUid}`;
+}
+
 export function normalizeConditions(conditions = [], fallbackLogic = 'AND', fromServer = false) {
   let group = 1;
   const fallback = String(fallbackLogic || 'AND').toUpperCase();
@@ -21,6 +27,7 @@ export function normalizeConditions(conditions = [], fallbackLogic = 'AND', from
     }
     return {
       ...c,
+      _uid: c._uid || createRowUid('cond'),
       operator,
       condition_group: group,
       negate: c.negate ? 1 : 0,
@@ -57,8 +64,17 @@ export function createEmptyRule(currentRules = []) {
     reasoning: '',
     condition_logic: 'AND',
     is_active: 1,
-    conditions: [{ condition_group: 1, operator: 'AND', condition_type: 'sku_contains', value: '', negate: 0 }],
-    actions: [{ action_type: 'set_basic_type', value: '' }],
+    conditions: [
+      {
+        _uid: createRowUid('cond'),
+        condition_group: 1,
+        operator: 'AND',
+        condition_type: 'sku_contains',
+        value: '',
+        negate: 0,
+      },
+    ],
+    actions: [{ _uid: createRowUid('act'), action_type: 'set_basic_type', value: '' }],
   };
 }
 

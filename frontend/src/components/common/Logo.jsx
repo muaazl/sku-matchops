@@ -9,7 +9,7 @@ export function Logo({ width = '100px', ...props }) {
   const logoFile = isDark ? 'logo-red-white.svg' : 'logo-red-black.svg';
   const logoUrl = getFullPath(logoFile);
 
-  return <img src={logoUrl} alt="logo" width={width} {...props} />;
+  return <img src={logoUrl} alt="SKU MatchOps" width={width} {...props} />;
 }
 
 Logo.propTypes = {

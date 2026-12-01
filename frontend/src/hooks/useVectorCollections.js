@@ -58,7 +58,7 @@ export function useVectorCollections() {
 
   const matcherDomain = COLLECTION_DOMAINS[collection] || null;
 
-  const { data: collectionsData, isLoading } = useQuery({
+  const { data: collectionsData, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['collections'],
     queryFn: fetchEnrichedCollections,
   });
@@ -120,8 +120,12 @@ export function useVectorCollections() {
   });
 
   const runSearch = () => {
-    if (!query.trim() || !collection) {
-      setResults([]);
+    if (!query.trim()) {
+      enqueueSnackbar('Enter a search query first', { variant: 'warning' });
+      return;
+    }
+    if (!collection) {
+      enqueueSnackbar('Select a collection first', { variant: 'warning' });
       return;
     }
     if (effectiveSearchMode === 'pipeline') {
@@ -145,6 +149,9 @@ export function useVectorCollections() {
     collections,
     embeddingModel,
     isLoading,
+    isError,
+    error,
+    refetch,
     collection,
     setCollection,
     query,

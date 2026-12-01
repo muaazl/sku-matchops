@@ -96,7 +96,14 @@ export function JobsTable({
                 <StyledTableRow
                   key={row.id}
                   hover
+                  tabIndex={0}
                   onClick={() => onRowClick(row)}
+                  onKeyDown={(e) => {
+                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onRowClick(row);
+                    }
+                  }}
                   sx={{ cursor: 'pointer', transition: 'background-color 150ms ease' }}
                 >
                   <TableCell sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.85rem' }}>{row.id}</TableCell>
@@ -135,28 +142,30 @@ export function JobsTable({
                     {fmtDuration(row.duration_minutes)}
                   </TableCell>
                   <TableCell align="right" onClick={(e) => e.stopPropagation()}>
-                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}>
                       <Tooltip title={canCancel ? 'Cancel job' : 'Nothing to cancel'}>
                         <span>
                           <IconButton
                             aria-label={canCancel ? 'Cancel job' : 'Nothing to cancel'}
-                            size="small"
                             disabled={!canCancel || isCancelling}
                             onClick={() => onCancelClick(row.id)}
+                            sx={{ minWidth: 36, minHeight: 36 }}
                           >
-                            <Cancel sx={{ fontSize: 17 }} />
+                            <Cancel sx={{ fontSize: 18 }} />
                           </IconButton>
                         </span>
                       </Tooltip>
-                      <Tooltip title="Retry job">
-                        <IconButton
-                          aria-label="Retry job"
-                          size="small"
-                          disabled={isRetrying}
-                          onClick={() => onRetryClick(row.id)}
-                        >
-                          <Replay sx={{ fontSize: 16 }} />
-                        </IconButton>
+                      <Tooltip title={canCancel ? 'Job is currently active' : 'Retry job'}>
+                        <span>
+                          <IconButton
+                            aria-label="Retry job"
+                            disabled={canCancel || isRetrying}
+                            onClick={() => onRetryClick(row.id)}
+                            sx={{ minWidth: 36, minHeight: 36 }}
+                          >
+                            <Replay sx={{ fontSize: 18 }} />
+                          </IconButton>
+                        </span>
                       </Tooltip>
                     </Box>
                   </TableCell>

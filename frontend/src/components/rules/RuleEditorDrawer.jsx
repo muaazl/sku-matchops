@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import PropTypes from 'prop-types';
 import {
   Box,
@@ -11,7 +11,6 @@ import {
   Stack,
   Switch,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import { Close } from '@mui/icons-material';
@@ -27,9 +26,8 @@ export function RuleEditorDrawer({
   onChangeEditing,
   onClose,
   onUpdateConditions,
-  canEditRules,
-  lockedHint,
   sample,
+  sampleError,
   onSampleChange,
   onAutoGenerateSample,
   onRunTest,
@@ -40,14 +38,21 @@ export function RuleEditorDrawer({
   onSave,
   onRequestDelete,
 }) {
+  const titleId = useId();
   const conditionGroups = useMemo(() => buildConditionGroups(editing?.conditions || []), [editing?.conditions]);
 
   return (
-    <Drawer anchor="right" open={!!editing} onClose={onClose} PaperProps={{ sx: { width: { xs: '100%', sm: 720 } } }}>
+    <Drawer
+      anchor="right"
+      open={!!editing}
+      onClose={onClose}
+      aria-labelledby={titleId}
+      PaperProps={{ sx: { width: { xs: '100%', sm: 720 } } }}
+    >
       {editing && (
         <Box sx={{ p: 3 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-            <Typography variant="h6">
+            <Typography id={titleId} variant="h6" component="h2">
               {editing.rule_id.startsWith('new_rule_') ? 'Create rule' : 'Edit rule'}
             </Typography>
             <IconButton aria-label="Close edit rule" onClick={onClose} size="small">
@@ -116,6 +121,7 @@ export function RuleEditorDrawer({
 
           <RuleTesterPanel
             sample={sample}
+            sampleError={sampleError}
             onSampleChange={onSampleChange}
             onAutoGenerate={() => onAutoGenerateSample(editing)}
             onRunTest={onRunTest}
@@ -124,18 +130,14 @@ export function RuleEditorDrawer({
           />
 
           <Stack direction="row" spacing={1.5} sx={{ mt: 3 }}>
-            <Tooltip title={lockedHint}>
-              <span>
-                <Button variant="contained" disabled={!canEditRules || isSaving} onClick={onSave}>
-                  Save rule
-                </Button>
-              </span>
-            </Tooltip>
+            <Button variant="contained" disabled={isSaving} onClick={onSave}>
+              {isSaving ? 'Saving…' : 'Save rule'}
+            </Button>
             {!editing.rule_id.startsWith('new_rule_') && (
               <Button
                 variant="outlined"
                 color="error"
-                disabled={!canEditRules || isDeleting}
+                disabled={isDeleting}
                 onClick={() => onRequestDelete(editing.rule_id)}
               >
                 Delete rule
@@ -156,9 +158,8 @@ RuleEditorDrawer.propTypes = {
   onChangeEditing: PropTypes.func.isRequired,
   onClose: PropTypes.func.isRequired,
   onUpdateConditions: PropTypes.func.isRequired,
-  canEditRules: PropTypes.bool.isRequired,
-  lockedHint: PropTypes.string.isRequired,
   sample: PropTypes.string.isRequired,
+  sampleError: PropTypes.string,
   onSampleChange: PropTypes.func.isRequired,
   onAutoGenerateSample: PropTypes.func.isRequired,
   onRunTest: PropTypes.func.isRequired,

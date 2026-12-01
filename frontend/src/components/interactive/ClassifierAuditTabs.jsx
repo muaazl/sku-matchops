@@ -84,17 +84,19 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
           </Box>
           <TextField
             size="small"
+            label="Filter"
             placeholder="Filter keywords..."
             value={keywordSearch}
             onChange={(e) => setKeywordSearch(e.target.value)}
+            inputProps={{ 'aria-label': 'Filter keywords' }}
             InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <Search sx={{ fontSize: 16 }} />
+              endAdornment: (
+                <InputAdornment position="end">
+                  <Search sx={{ fontSize: 16 }} aria-hidden="true" />
                 </InputAdornment>
               ),
             }}
-            sx={{ width: 220 }}
+            sx={{ width: { xs: '100%', sm: 220 } }}
           />
         </Box>
 
@@ -119,7 +121,7 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
               {filteredKeywords.map((k, idx) => {
                 const isSelected = k.is_selected;
                 return (
-                  <TableRow key={idx}>
+                  <TableRow key={`${k.tag || 'kw'}-${k.source || idx}`}>
                     <TableCell>
                       {isSelected ? (
                         <Chip
@@ -195,15 +197,18 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
                 Candidate Basic Types:
               </Typography>
               <Stack spacing={1}>
-                {(auditTrace.stage2_basic_type_classification?.top_candidates || []).map((cand, idx) => (
-                  <Box key={idx} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
+                {(auditTrace.stage2_basic_type_classification?.top_candidates || []).map((cand) => (
+                  <Box key={cand.basic_type} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
                       <Typography variant="body2">{cand.basic_type}</Typography>
-                      <Typography variant="body2">{Math.round(cand.score * 100)}%</Typography>
+                      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {Math.round(cand.score * 100)}%
+                      </Typography>
                     </Box>
                     <LinearProgress
                       variant="determinate"
                       value={cand.score * 100}
+                      aria-label={`${cand.basic_type} score ${Math.round(cand.score * 100)}%`}
                       sx={{ height: 4, borderRadius: 2 }}
                     />
                   </Box>
@@ -232,15 +237,18 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
                 Candidate Scores:
               </Typography>
               <Stack spacing={1}>
-                {(auditTrace.stage4_third_tag_classification?.top_candidates || []).map((cand, idx) => (
-                  <Box key={idx} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
+                {(auditTrace.stage4_third_tag_classification?.top_candidates || []).map((cand) => (
+                  <Box key={cand.tag} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
                       <Typography variant="body2">{cand.tag}</Typography>
-                      <Typography variant="body2">{Math.round(cand.score * 100)}%</Typography>
+                      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {Math.round(cand.score * 100)}%
+                      </Typography>
                     </Box>
                     <LinearProgress
                       variant="determinate"
                       value={cand.score * 100}
+                      aria-label={`${cand.tag} score ${Math.round(cand.score * 100)}%`}
                       sx={{ height: 4, borderRadius: 2 }}
                     />
                   </Box>

@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import {
   Alert,
   Box,
+  Button,
   Dialog,
+  DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
@@ -13,7 +15,9 @@ import {
   StepLabel,
   Stepper,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 import { Close } from '@mui/icons-material';
 import { useJobDetail } from '../../hooks/useJobDetail';
 import { JOB_STAGE_LABELS, JOB_STAGES } from '../../utils/constants';
@@ -22,8 +26,11 @@ import { CardSkeleton } from '../common/CardSkeleton';
 import { SectionCard } from '../common/SectionCard';
 import { StatusChip } from '../common/StatusChip';
 
-export default function JobDetailModal({ jobId, open, onClose }) {
-  const { job, isLoading, isError, liveEta, liveDurationText } = useJobDetail({ jobId, open });
+export default function JobDetailModal({ jobId, open, onClose, onViewResults, onRetry }) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const titleId = useId();
+  const { job, isLoading, isError, error, refetch, liveEta, liveDurationText } = useJobDetail({ jobId, open });
 
   return (
     <Dialog
@@ -31,25 +38,26 @@ export default function JobDetailModal({ jobId, open, onClose }) {
       onClose={onClose}
       maxWidth="md"
       fullWidth
+      aria-labelledby={titleId}
       PaperProps={{
         sx: {
           borderRadius: 2,
-          border: (theme) => `1px solid ${theme.palette.divider}`,
+          border: `1px solid ${theme.palette.divider}`,
         },
       }}
     >
       <DialogTitle sx={{ m: 0, p: 2.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <Typography variant="h6" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
+          <Typography id={titleId} variant="h6" component="h2" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
             Job {jobId}
           </Typography>
           {job?.status && <StatusChip status={job.status} />}
         </Box>
-        <IconButton onClick={onClose} size="small" aria-label="Close job details">
+        <IconButton onClick={onClose} aria-label="Close job details" sx={{ minWidth: 44, minHeight: 44 }}>
           <Close sx={{ fontSize: 20 }} />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers sx={{ p: 3, backgroundColor: (theme) => theme.palette.background.default }}>
+      <DialogContent dividers sx={{ p: 3, backgroundColor: theme.palette.background.default }}>
         {isLoading && (
           <Stack spacing={3}>
             <CardSkeleton height={200} />
@@ -57,8 +65,16 @@ export default function JobDetailModal({ jobId, open, onClose }) {
           </Stack>
         )}
         {isError && !job && (
-          <Alert severity="error" sx={{ borderRadius: 2 }}>
-            Job {jobId} not found.
+          <Alert
+            severity="error"
+            sx={{ borderRadius: 2 }}
+            action={
+              <Button color="inherit" size="small" onClick={() => refetch()}>
+                Retry
+              </Button>
+            }
+          >
+            Failed to load Job {jobId}: {error?.message || 'Job not found or server unavailable.'}
           </Alert>
         )}
 
@@ -81,7 +97,7 @@ export default function JobDetailModal({ jobId, open, onClose }) {
                     {JOB_STAGE_LABELS[job.current_stage] || job.current_stage}
                   </Typography>
                 </Typography>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                   Progress:{' '}
                   <Typography component="span" variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }}>
                     {Math.round(job.progress_pct || 0)}%
@@ -93,13 +109,15 @@ export default function JobDetailModal({ jobId, open, onClose }) {
                 <LinearProgress
                   variant={job.status === 'running' && (job.progress_pct || 0) === 0 ? 'indeterminate' : 'determinate'}
                   value={Math.min(100, Math.max(0, job.progress_pct || 0))}
+                  aria-label="Job completion progress"
                   sx={{ height: 8, borderRadius: 4 }}
                 />
               </Box>
               <Stepper
                 activeStep={JOB_STAGES.indexOf(job.current_stage)}
-                alternativeLabel
-                sx={{ flexWrap: 'wrap', rowGap: 2 }}
+                orientation={isMobile ? 'vertical' : 'horizontal'}
+                alternativeLabel={!isMobile}
+                sx={isMobile ? undefined : { flexWrap: 'wrap', rowGap: 2 }}
               >
                 {JOB_STAGES.map((s) => (
                   <Step key={s} completed={JOB_STAGES.indexOf(s) < JOB_STAGES.indexOf(job.current_stage)}>
@@ -165,6 +183,23 @@ export default function JobDetailModal({ jobId, open, onClose }) {
           </Box>
         )}
       </DialogContent>
+      {job && (
+        <DialogActions sx={{ px: 3, py: 2 }}>
+            {job.status === 'completed' && onViewResults && (
+              <Button variant="contained" onClick={() => onViewResults(job.id)}>
+                View SKU Results
+              </Button>
+            )}
+            {!['running', 'queued'].includes(job.status) && onRetry && (
+              <Button variant="outlined" onClick={() => onRetry(job.id)}>
+                Retry Job
+              </Button>
+            )}
+            <Button color="inherit" onClick={onClose}>
+              Close
+            </Button>
+        </DialogActions>
+      )}
     </Dialog>
   );
 }
@@ -173,4 +208,6 @@ JobDetailModal.propTypes = {
   jobId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   open: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
+  onViewResults: PropTypes.func,
+  onRetry: PropTypes.func,
 };

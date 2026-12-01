@@ -97,8 +97,10 @@ export const STATUS_COLOR_MAP = {
   completed: 'success',
   done: 'success',
   running: 'info',
+  cancelling: 'warning',
   queued: 'default',
   pending: 'warning',
+  partial: 'warning',
   failed: 'error',
   cancelled: 'default',
   approved: 'success',
@@ -106,6 +108,12 @@ export const STATUS_COLOR_MAP = {
   matched: 'success',
   review: 'warning',
   confident: 'success',
+  auto: 'success',
+  low: 'error',
+  'high confidence': 'success',
+  'low / rejected': 'error',
+  active: 'success',
+  disabled: 'default',
 };
 
 const ROUTE_TITLES = {

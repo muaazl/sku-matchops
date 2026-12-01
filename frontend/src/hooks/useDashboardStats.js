@@ -15,13 +15,25 @@ const DEFAULT_STATS = {
 };
 
 export function useDashboardStats(domain, timeframe) {
-  const { data: dashboardData, isLoading: statsLoading } = useQuery({
+  const {
+    data: dashboardData,
+    isLoading: statsLoading,
+    isError: statsError,
+    error: statsErrorObj,
+    refetch: refetchStats,
+  } = useQuery({
     queryKey: ['dashboard-stats', domain, timeframe],
     queryFn: () => getDashboardStats({ domain, timeframe }),
     staleTime: 15 * 1000,
   });
 
-  const { data: tagData, isLoading: tagLoading } = useQuery({
+  const {
+    data: tagData,
+    isLoading: tagLoading,
+    isError: tagError,
+    error: tagErrorObj,
+    refetch: refetchTags,
+  } = useQuery({
     queryKey: ['tag-stats', domain, timeframe],
     queryFn: () => getTagStats({ domain, timeframe }),
     staleTime: 15 * 1000,
@@ -40,5 +52,11 @@ export function useDashboardStats(domain, timeframe) {
     regionDistribution: tagData?.regionDistribution || [],
     statsLoading,
     tagLoading,
+    statsError,
+    statsErrorObj,
+    refetchStats,
+    tagError,
+    tagErrorObj,
+    refetchTags,
   };
 }

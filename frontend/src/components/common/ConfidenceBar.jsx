@@ -6,7 +6,9 @@ import { StatusChip } from './StatusChip';
 
 export function ConfidenceBar({ label, value, status, source, colorize = true }) {
   const pct = normalizeConfidencePct(value);
-  const progressColor = colorize ? (pct >= 85 ? 'success' : pct >= 60 ? 'warning' : 'error') : 'primary';
+  const progressColor = colorize ? (pct >= 80 ? 'success' : pct >= 50 ? 'warning' : 'error') : 'primary';
+  const tierLabel = pct >= 80 ? 'AUTO' : pct >= 50 ? 'REVIEW' : 'LOW';
+  const ariaLabel = typeof label === 'string' ? `${label}: ${pct}%` : `Confidence: ${pct}%`;
 
   return (
     <Box sx={{ mb: 1.5 }}>
@@ -20,11 +22,23 @@ export function ConfidenceBar({ label, value, status, source, colorize = true })
               ({source})
             </Typography>
           )}
-          <Typography variant="body2">{pct}%</Typography>
-          {status && <StatusChip status={status} />}
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+            {pct}%
+          </Typography>
+          {status ? (
+            <StatusChip status={status} />
+          ) : (
+            colorize && <StatusChip status={tierLabel} />
+          )}
         </Box>
       </Box>
-      <LinearProgress variant="determinate" value={pct} color={progressColor} sx={{ height: 6, borderRadius: 3 }} />
+      <LinearProgress
+        variant="determinate"
+        value={pct}
+        color={progressColor}
+        aria-label={ariaLabel}
+        sx={{ height: 6, borderRadius: 3 }}
+      />
     </Box>
   );
 }

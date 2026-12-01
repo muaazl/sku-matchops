@@ -39,7 +39,7 @@ export function SectionCard({
           title={title}
           subheader={subheader}
           action={action}
-          titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
+          titleTypographyProps={{ variant: 'subtitle1', component: 'h2', fontWeight: 600 }}
           subheaderTypographyProps={{ variant: 'body2', color: 'text.secondary' }}
           sx={{ pb: 1, pt: 2, px: 2.5 }}
         />

@@ -86,18 +86,33 @@ export function CompletedJobsTable({
             </StyledTableRow>
           ) : (
             jobs.map((row) => (
-              <StyledTableRow key={row.id} hover onClick={() => onSelectJob(row)} sx={{ cursor: 'pointer' }}>
-                <TableCell>{row.id}</TableCell>
+              <StyledTableRow
+                key={row.id}
+                hover
+                tabIndex={0}
+                onClick={() => onSelectJob(row)}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onSelectJob(row);
+                  }
+                }}
+                sx={{ cursor: 'pointer' }}
+              >
+                <TableCell sx={{ fontFamily: 'monospace' }}>{row.id}</TableCell>
                 <TableCell>{row.target_sheet || row.sheet_name || 'N/A'}</TableCell>
                 <TableCell sx={{ textTransform: 'capitalize' }}>{row.domain}</TableCell>
                 <TableCell sx={{ textTransform: 'capitalize' }}>{row.task || row.type}</TableCell>
-                <TableCell align="right">{row.total_items ?? '-'}</TableCell>
-                <TableCell align="right">{row.high_conf ?? '-'}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {row.total_items?.toLocaleString() ?? '-'}
+                </TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {row.high_conf?.toLocaleString() ?? '-'}
+                </TableCell>
                 <TableCell align="right" onClick={(e) => e.stopPropagation()}>
                   <IconButton
-                    size="small"
                     aria-label="View job details"
-                    sx={{ color: 'text.secondary' }}
+                    sx={{ color: 'text.secondary', minWidth: 36, minHeight: 36 }}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectJob(row);

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Card, CircularProgress, Grid, Stack, Typography } from '@mui/material';
+import { Card, Grid, Stack } from '@mui/material';
 import { AutoAwesome } from '@mui/icons-material';
+import { CardSkeleton } from '../components/common/CardSkeleton';
 import { EmptyState } from '../components/common/EmptyState';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
@@ -33,6 +34,7 @@ export default function Interactive() {
     loading,
     suggestions,
     suggestionsLoading,
+    suggestionsError,
     enableSuggestions,
     setEnableSuggestions,
     runSingleMatch,
@@ -46,6 +48,9 @@ export default function Interactive() {
       <AuditTelemetryView
         auditTrace={auditTrace}
         sku={sku}
+        price={price}
+        category={category}
+        description={description}
         domain={result?.domain || domain}
         task={task}
         resultTask={resultTask}
@@ -82,21 +87,9 @@ export default function Interactive() {
 
         <Grid size={{ xs: 12, md: 7 }}>
           {loading && (
-            <Card
-              sx={{
-                p: 6,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minHeight: 300,
-              }}
-            >
-              <CircularProgress sx={{ mb: 2 }} />
-              <Typography variant="body2" color="text.secondary">
-                Running pipeline tasks...
-              </Typography>
-            </Card>
+            <Stack spacing={2} role="status" aria-live="polite" aria-label="Running pipeline tasks">
+              <CardSkeleton height={300} />
+            </Stack>
           )}
 
           {!loading && !item && (
@@ -133,7 +126,11 @@ export default function Interactive() {
                 auditLoading={auditLoading}
                 onAudit={runAudit}
               />
-              <TemplateSuggestionsCard suggestions={suggestions} loading={suggestionsLoading} />
+              <TemplateSuggestionsCard
+                suggestions={suggestions}
+                loading={suggestionsLoading}
+                error={suggestionsError}
+              />
             </Stack>
           )}
         </Grid>

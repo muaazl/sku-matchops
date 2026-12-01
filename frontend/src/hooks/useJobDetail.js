@@ -12,6 +12,8 @@ export function useJobDetail({ jobId, open }) {
     data: job,
     isLoading,
     isError,
+    error,
+    refetch,
   } = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => getJob(jobId),
@@ -79,6 +81,8 @@ export function useJobDetail({ jobId, open }) {
     job,
     isLoading,
     isError,
+    error,
+    refetch,
     liveEta,
     liveDurationText,
   };

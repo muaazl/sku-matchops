@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSnackbar } from 'notistack';
 import { retryJob } from '../services/jobApiService';
@@ -16,6 +17,7 @@ export function useSkuResults({
   skuSourceFilter,
 }) {
   const { enqueueSnackbar } = useSnackbar();
+  const [isExporting, setIsExporting] = useState(false);
 
   const debouncedSkuSearch = useDebounce(skuSearch, 300);
   const debouncedSkuBasicTypeFilter = useDebounce(skuBasicTypeFilter, 300);
@@ -50,7 +52,8 @@ export function useSkuResults({
   });
 
   const exportRows = async (type = 'clean') => {
-    if (!selectedJob) return;
+    if (!selectedJob || isExporting) return;
+    setIsExporting(true);
     try {
       const allSkusRes = await getProcessedSkus({
         batch_id: selectedJob?.batch_id || selectedJob?.id,
@@ -87,6 +90,8 @@ export function useSkuResults({
       }
     } catch {
       enqueueSnackbar('Failed to fetch data for export', { variant: 'error' });
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -100,6 +105,10 @@ export function useSkuResults({
     skus: query.data?.data || [],
     totalSkus: query.data?.total || 0,
     isLoadingSkus: query.isLoading,
+    isErrorSkus: query.isError,
+    errorSkus: query.error,
+    refetchSkus: query.refetch,
+    isExporting,
     exportRows,
     rerunIncompleteJob,
   };

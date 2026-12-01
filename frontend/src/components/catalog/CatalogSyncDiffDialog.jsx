@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import {
   Alert,
@@ -27,6 +27,7 @@ const EMPTY_DOMAIN_DETAILS = {
 };
 
 export function CatalogSyncDiffDialog({ open, onClose, diffData, onConfirmSync }) {
+  const titleId = useId();
   const market = diffData?.details?.market || EMPTY_DOMAIN_DETAILS;
   const food = diffData?.details?.food || EMPTY_DOMAIN_DETAILS;
   const totalNew = market.new_count + food.new_count;
@@ -41,20 +42,9 @@ export function CatalogSyncDiffDialog({ open, onClose, diffData, onConfirmSync }
     food.changed_count > food.changed_rows?.length;
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="md"
-      fullWidth
-      PaperProps={{
-        sx: {
-          borderRadius: '12px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-        },
-      }}
-    >
-      <DialogTitle sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Storage sx={{ fontSize: 20 }} /> Google Sheets Sync Status
+    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-labelledby={titleId}>
+      <DialogTitle id={titleId} sx={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Storage sx={{ fontSize: 20 }} aria-hidden="true" /> Google Sheets Sync Status
       </DialogTitle>
       <DialogContent dividers>
         {diffData && (
@@ -177,19 +167,20 @@ export function CatalogSyncDiffDialog({ open, onClose, diffData, onConfirmSync }
                                         sx={{ pl: 1 }}
                                       >
                                         • {field}:{' '}
-                                        <span
-                                          style={{
+                                        <Box
+                                          component="span"
+                                          sx={{
                                             textDecoration: 'line-through',
-                                            color: '#ff8a8a',
-                                            paddingRight: '4px',
+                                            color: 'error.main',
+                                            pr: 0.5,
                                           }}
                                         >
                                           &apos;{delta.old}&apos;
-                                        </span>{' '}
+                                        </Box>{' '}
                                         →{' '}
-                                        <span style={{ color: '#8aff8a', fontWeight: 600 }}>
+                                        <Box component="span" sx={{ color: 'success.main', fontWeight: 600 }}>
                                           &apos;{delta.new}&apos;
-                                        </span>
+                                        </Box>
                                       </Typography>
                                     ))}
                                   </Box>

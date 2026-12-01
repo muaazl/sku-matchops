@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Box, Button, Chip, Grid, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  Grid,
+  MenuItem,
+  Stack,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
+} from '@mui/material';
 import {
   Bolt,
   Cancel,
@@ -40,13 +51,19 @@ export default function Dashboard() {
     regionDistribution,
     statsLoading,
     tagLoading,
+    statsError,
+    statsErrorObj,
+    refetchStats,
+    tagError,
+    tagErrorObj,
+    refetchTags,
   } = useDashboardStats(domain, timeframe);
 
   return (
     <PageContainer>
       <PageHeader
         title="Dashboard"
-        subtitle="Job health, matching accuracy, confidence distribution, and vector store stats."
+        subtitle="Matching accuracy, confidence distribution, throughput trends, and tag breakdown."
         actions={
           <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
             <ToggleButtonGroup
@@ -57,7 +74,7 @@ export default function Dashboard() {
               aria-label="Filter dashboard by domain"
             >
               <ToggleButton value="all" sx={{ px: 1.5, textTransform: 'capitalize' }}>
-                All Domain
+                All Domains
               </ToggleButton>
               <ToggleButton value="food" sx={{ px: 1.5, textTransform: 'capitalize' }}>
                 Food
@@ -73,7 +90,7 @@ export default function Dashboard() {
               label="Timeframe"
               value={timeframe}
               onChange={(e) => setTimeframe(e.target.value)}
-              sx={{ width: 150 }}
+              sx={{ width: { xs: '100%', sm: 150 } }}
               inputProps={{ 'aria-label': 'Filter dashboard by timeframe' }}
             >
               <MenuItem value="24h">Last 24 hours</MenuItem>
@@ -86,6 +103,27 @@ export default function Dashboard() {
       />
 
       <Stack spacing={3}>
+        {(statsError || tagError) && (
+          <Alert
+            severity="error"
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => {
+                  if (statsError) refetchStats();
+                  if (tagError) refetchTags();
+                }}
+              >
+                Retry
+              </Button>
+            }
+          >
+            Failed to load dashboard metrics:{' '}
+            {statsErrorObj?.message || tagErrorObj?.message || 'Unexpected server error.'}
+          </Alert>
+        )}
+
         <Grid container spacing={3}>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <StatCard
@@ -95,6 +133,7 @@ export default function Dashboard() {
               subtext="Target ≥ 85.0%"
               color="primary"
               isLoading={statsLoading}
+              onClick={() => navigate('/sku-results')}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -105,6 +144,7 @@ export default function Dashboard() {
               subtext={`${stats.highConfidencePct}% of total`}
               color="success"
               isLoading={statsLoading}
+              onClick={() => navigate('/sku-results')}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -115,6 +155,7 @@ export default function Dashboard() {
               subtext={`${stats.lowConfidencePct}% flagged for audit`}
               color="error"
               isLoading={statsLoading}
+              onClick={() => navigate('/sku-results')}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 6, md: 3 }}>
@@ -130,6 +171,7 @@ export default function Dashboard() {
               }
               color="info"
               isLoading={statsLoading}
+              onClick={() => navigate('/jobs')}
             />
           </Grid>
         </Grid>

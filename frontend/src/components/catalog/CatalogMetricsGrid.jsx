@@ -1,6 +1,6 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Box, Card, CardContent, Typography } from '@mui/material';
+import { Box, Card, CardActionArea, CardContent, Typography } from '@mui/material';
 import { getCatalogMetricCards } from '../../utils/catalogUtils';
 
 export function CatalogMetricsGrid({ domain, activeDataset, summaryStats, onSelectDataset }) {
@@ -8,6 +8,8 @@ export function CatalogMetricsGrid({ domain, activeDataset, summaryStats, onSele
 
   return (
     <Box
+      role="tablist"
+      aria-label="Catalog datasets"
       sx={{
         display: 'flex',
         width: '100%',
@@ -27,22 +29,39 @@ export function CatalogMetricsGrid({ domain, activeDataset, summaryStats, onSele
           <Card
             key={card.id}
             sx={{
-              cursor: 'pointer',
               border: isSelected ? '2px solid' : '1px solid',
               borderColor: isSelected ? 'primary.main' : 'divider',
               bgcolor: isSelected ? 'action.selected' : 'background.paper',
               '&:hover': { borderColor: 'primary.main' },
             }}
-            onClick={() => onSelectDataset(card.id)}
           >
-            <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-              <Typography color="text.secondary" variant="caption" sx={{ fontWeight: 600, textTransform: 'uppercase' }}>
-                {card.label}
-              </Typography>
-              <Typography variant="h4" sx={{ mt: 1, fontWeight: 700 }}>
-                {statValue != null ? statValue.toLocaleString() : '---'}
-              </Typography>
-            </CardContent>
+            <CardActionArea
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => onSelectDataset(card.id)}
+              sx={{ height: '100%', display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-start' }}
+            >
+              <CardContent sx={{ p: 2, width: '100%', '&:last-child': { pb: 2 } }}>
+                <Typography
+                  color="text.secondary"
+                  variant="caption"
+                  sx={{ fontWeight: 600, textTransform: 'uppercase', display: 'block' }}
+                >
+                  {card.label}
+                </Typography>
+                <Typography
+                  variant="h4"
+                  sx={{
+                    mt: 1,
+                    fontWeight: 700,
+                    fontSize: { xs: '1.5rem', sm: '2rem' },
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  {statValue != null ? statValue.toLocaleString() : '---'}
+                </Typography>
+              </CardContent>
+            </CardActionArea>
           </Card>
         );
       })}

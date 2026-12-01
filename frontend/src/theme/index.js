@@ -9,15 +9,10 @@ const themeOptions = {
   typography: {
     fontFamily: [
       '"Mona Sans"',
+      'system-ui',
       '-apple-system',
       'BlinkMacSystemFont',
       '"Segoe UI"',
-      '"Roboto"',
-      '"Oxygen"',
-      '"Ubuntu"',
-      '"Cantarell"',
-      '"Fira Sans"',
-      '"Droid Sans"',
       '"Helvetica Neue"',
       'sans-serif',
     ].join(', '),
@@ -218,6 +213,26 @@ const themeOptions = {
         root: {
           borderRadius: '0.5rem',
         },
+      },
+    },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          color: theme.palette.text.secondary,
+          '&.Mui-selected': {
+            color: theme.palette.text.primary,
+          },
+        }),
+      },
+    },
+    MuiButtonBase: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          '&:focus-visible': {
+            outline: `2px solid ${theme.palette.primary.main}`,
+            outlineOffset: '2px',
+          },
+        }),
       },
     },
   },

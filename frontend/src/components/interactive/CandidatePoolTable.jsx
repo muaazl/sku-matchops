@@ -1,6 +1,6 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import { Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material';
+import { Paper, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip } from '@mui/material';
 
 export function CandidatePoolTable({ candidates, showRawScore = false }) {
   return (
@@ -14,23 +14,31 @@ export function CandidatePoolTable({ candidates, showRawScore = false }) {
             <TableCell sx={{ fontWeight: 700 }}>BasicType</TableCell>
             {showRawScore && (
               <TableCell sx={{ fontWeight: 700 }} align="right">
-                Raw CE Score
+                <Tooltip title="Raw Cross-Encoder reranker logit score before post-processing">
+                  <span>Raw CE Score</span>
+                </Tooltip>
               </TableCell>
             )}
             <TableCell sx={{ fontWeight: 700 }} align="right">
-              Final CE Score
+              <Tooltip title="Calibrated Cross-Encoder confidence score after logic checks">
+                <span>Final CE Score</span>
+              </Tooltip>
             </TableCell>
           </TableRow>
         </TableHead>
         <TableBody>
           {(candidates || []).map((c, idx) => (
-            <TableRow key={idx}>
-              <TableCell>{idx + 1}</TableCell>
+            <TableRow key={`${c.catalog_name || 'cand'}-${idx}`}>
+              <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{idx + 1}</TableCell>
               <TableCell sx={{ fontWeight: 600 }}>{c.catalog_name}</TableCell>
               <TableCell>{c.brand || '-'}</TableCell>
               <TableCell>{c.basic_type || '-'}</TableCell>
-              {showRawScore && <TableCell align="right">{c.raw_cross_score?.toFixed(4)}</TableCell>}
-              <TableCell align="right" sx={{ fontWeight: 600 }}>
+              {showRawScore && (
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {c.raw_cross_score?.toFixed(4)}
+                </TableCell>
+              )}
+              <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                 {c.final_cross_score?.toFixed(4)}
               </TableCell>
             </TableRow>

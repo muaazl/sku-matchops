@@ -33,24 +33,23 @@ Chart.register(
 export function useChart(config) {
   const canvasRef = useRef(null);
   const chartRef = useRef(null);
-  const configKey = JSON.stringify({
-    type: config.type,
-    data: config.data,
-    options: config.options,
-  });
 
   useEffect(() => {
     if (!canvasRef.current) return undefined;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const resolvedOptions = prefersReducedMotion ? { ...config.options, animation: false } : config.options;
+
     if (chartRef.current && chartRef.current.config?.type === config.type) {
       chartRef.current.data = config.data;
-      chartRef.current.options = config.options;
+      chartRef.current.options = resolvedOptions;
       chartRef.current.update('none');
       return undefined;
     }
     chartRef.current?.destroy();
-    chartRef.current = new Chart(canvasRef.current, config);
+    chartRef.current = new Chart(canvasRef.current, { ...config, options: resolvedOptions });
     return undefined;
-  }, [configKey, config.type]);
+  }, [config]);
 
   useEffect(
     () => () => {

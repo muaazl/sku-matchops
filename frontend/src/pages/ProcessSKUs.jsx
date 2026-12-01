@@ -44,6 +44,8 @@ export default function ProcessSKUs() {
     confirmCsvImport,
     startSingleJob,
     cancelSinglePreview,
+    updatePreviewDomain,
+    updatePreviewTask,
     pickBulkFiles,
     confirmBulkImport,
     updatePendingJob,
@@ -72,6 +74,8 @@ export default function ProcessSKUs() {
         previewData={previewData}
         jobName={jobName}
         onJobNameChange={setJobName}
+        onDomainChange={updatePreviewDomain}
+        onTaskChange={updatePreviewTask}
         isCreatingBatch={isCreatingBatch}
         onCancel={cancelSinglePreview}
         onStart={startSingleJob}
@@ -110,6 +114,17 @@ export default function ProcessSKUs() {
             onClearFile={() => setFile(null)}
             onClearPastedText={() => setPastedText('')}
             onOpenModal={() => setCsvModalOpen(true)}
+            onDropFiles={(droppedFiles) => {
+              const filesArr = Array.from(droppedFiles || []);
+              if (filesArr.length === 1 && !/\.xlsx?$/i.test(filesArr[0].name)) {
+                pickSingleFile(filesArr[0]);
+                setUploadMode('file');
+              } else if (filesArr.length > 0) {
+                pickBulkFiles(filesArr);
+                setUploadMode('bulk');
+              }
+              setCsvModalOpen(true);
+            }}
           />
         </Grid>
       </Grid>

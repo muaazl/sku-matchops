@@ -23,7 +23,7 @@ const darkPalette = {
     contrastText: neutral[950],
   },
   error: {
-    contrastText: '#fcfdff',
+    contrastText: '#0B0F19',
     main: '#f44336',
     dark: '#d32f2f',
     light: '#e57373',
@@ -36,7 +36,7 @@ const darkPalette = {
     },
   },
   warning: {
-    contrastText: '#fcfdff',
+    contrastText: '#0B0F19',
     main: '#ffa726',
     dark: '#f57c00',
     light: '#ffb74d',
@@ -49,7 +49,7 @@ const darkPalette = {
     },
   },
   info: {
-    contrastText: '#fcfdff',
+    contrastText: '#0B0F19',
     main: '#29b6f6',
     dark: '#0288d1',
     light: '#4fc3f7',
@@ -65,7 +65,7 @@ const darkPalette = {
     main: '#26a69a',
     dark: '#00796b',
     light: '#4db6ac',
-    contrastText: '#fcfdff',
+    contrastText: '#0B0F19',
     _states: {
       hover: 'rgba(38, 166, 154, 0.08)',
       selected: 'rgba(38, 166, 154, 0.16)',
@@ -160,7 +160,7 @@ const darkPalette = {
       },
       filledError: {
         backgroundColor: '#F44336',
-        color: '#FCFDFF',
+        color: '#0B0F19',
       },
       filledWarning: {
         backgroundColor: '#FFA726',
