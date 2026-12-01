@@ -46,7 +46,7 @@ def test_fetch_queue_gviz_reads_type_and_infers_fallback(monkeypatch):
     assert pending[2]["type"] == "uploading"
 
 
-def test_run_upload_job_executes_host_playwright_and_marks_done(monkeypatch):
+def test_run_upload_job_executes_host_playwright_and_marks_done(monkeypatch, capsys):
     statuses: list[str] = []
     uploaded_calls: list[dict] = []
 
@@ -62,7 +62,21 @@ def test_run_upload_job_executes_host_playwright_and_marks_done(monkeypatch):
             {"Name": "Burger", "RefID": "R1", "Generic keywords": "beef,bun"}
         ],
     )
-    monkeypatch.setattr(sync_sheets, "check_backend_health", lambda _url: False)
+    monkeypatch.setattr(
+        sync_sheets,
+        "check_backend_health",
+        lambda _url: (_ for _ in ()).throw(AssertionError("backend should not be called")),
+    )
+    monkeypatch.setattr(
+        sync_sheets._session,
+        "post",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("backend POST not expected")),
+    )
+    monkeypatch.setattr(
+        sync_sheets._session,
+        "patch",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("backend PATCH not expected")),
+    )
 
     import engine.pipelines.upload_pipeline as uploader
 
@@ -93,6 +107,8 @@ def test_run_upload_job_executes_host_playwright_and_marks_done(monkeypatch):
     assert len(uploaded_calls) == 1
     assert uploaded_calls[0]["outlet_id"] == "91212"
     assert uploaded_calls[0]["has_more_jobs"] is True
+    captured = capsys.readouterr().out
+    assert "[PROGRESS] uploading: 50%" in captured
 
 
 def test_run_upload_job_rejects_invalid_outlet_prefix(monkeypatch):
@@ -121,64 +137,30 @@ def test_target_page_size_thresholds():
 
 
 def test_host_managed_upload_endpoints_unit(monkeypatch):
-    from sqlalchemy import create_engine, event, text
-    from sqlalchemy.pool import StaticPool
-
     import backend.api.endpoints.upload_router as upload_ep
     from backend.schemas.upload_schema import UploadJobStateUpdate, UploadRequest
 
-    sqlite_eng = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    @event.listens_for(sqlite_eng, "connect")
-    def _register_now(dbapi_conn, _rec):
-        dbapi_conn.create_function("now", 0, lambda: "2026-11-09T12:00:00Z")
-
-    with sqlite_eng.begin() as conn:
-        conn.execute(
-            text(
-                "CREATE TABLE jobs ("
-                "id TEXT PRIMARY KEY, status TEXT, current_stage TEXT, "
-                "cancel_requested INTEGER DEFAULT 0, domain TEXT, "
-                "input_skus_json TEXT, updated_at TEXT)"
-            )
-        )
-        conn.execute(
-            text(
-                "INSERT INTO jobs VALUES "
-                "('77', 'queued', 'queued', 0, 'food', '[{\"Name\":\"Burger\"}]', '')"
-            )
-        )
-
     dispatched = []
-    completions = []
-    monkeypatch.setattr("backend.repositories.job_repository.get_engine", lambda: sqlite_eng)
+    db_calls = []
     monkeypatch.setattr(
         "backend.services.engine_gateway_service.dispatch_upload_job",
         lambda **kw: dispatched.append(kw),
     )
     monkeypatch.setattr(
         "backend.services.job_service.register_and_dispatch_job",
-        lambda **kw: (
-            kw["dispatch_fn"]("77"),
-            {"job_id": "77", "status": "queued", "total_skus": kw["total_items"]},
-        )[1],
-    )
-    monkeypatch.setattr(
-        "backend.repositories.job_progress_repository.set_job_progress", lambda *a, **kw: None
-    )
-    monkeypatch.setattr(
-        "backend.repositories.job_progress_repository.clear_job_progress", lambda *a, **kw: None
-    )
-    monkeypatch.setattr(
-        "backend.repositories.job_progress_repository.publish_job_event", lambda *a, **kw: None
+        lambda **kw: db_calls.append(kw),
     )
     monkeypatch.setattr(
         "backend.services.job_callback_service.record_job_completion",
-        lambda **kw: completions.append(kw),
+        lambda **kw: db_calls.append(kw),
+    )
+    monkeypatch.setattr(
+        "backend.repositories.job_progress_repository.set_job_progress",
+        lambda *a, **kw: db_calls.append(a),
+    )
+    monkeypatch.setattr(
+        "backend.repositories.job_progress_repository.publish_job_event",
+        lambda *a, **kw: db_calls.append(a),
     )
 
     created = upload_ep.trigger_upload(
@@ -190,44 +172,42 @@ def test_host_managed_upload_endpoints_unit(monkeypatch):
             skus=[{"Name": "Burger", "RefID": "R1"}],
         ),
     )
-    assert created["job_id"] == "77"
+    assert created["job_id"].startswith("upload-")
+    assert created["status"] == "queued"
+    assert created["total_skus"] == 1
     assert dispatched == []
+    assert db_calls == []
 
     r_prog = upload_ep.update_host_upload_job(
-        "77",
+        created["job_id"],
         UploadJobStateUpdate(status="running", stage="uploading", progress_pct=25.0),
     )
     assert r_prog == {"status": "running", "cancel_requested": False}
 
-    # Simulate user clicking Cancel in Jobs UI
-    with sqlite_eng.begin() as conn:
-        conn.execute(
-            text("UPDATE jobs SET cancel_requested = 1, status = 'cancelled' WHERE id = '77'")
-        )
-
     r_cancel = upload_ep.update_host_upload_job(
-        "77",
-        UploadJobStateUpdate(status="running", stage="uploading", progress_pct=50.0),
+        created["job_id"],
+        UploadJobStateUpdate(status="cancelled", stage="uploading", progress_pct=50.0),
     )
-    assert r_cancel["cancel_requested"] is True
+    assert r_cancel == {"status": "cancelled", "cancel_requested": True}
 
-    # Reset and verify completion recording
-    with sqlite_eng.begin() as conn:
-        conn.execute(
-            text("UPDATE jobs SET cancel_requested = 0, status = 'running' WHERE id = '77'")
-        )
     r_done = upload_ep.update_host_upload_job(
-        "77",
+        created["job_id"],
         UploadJobStateUpdate(status="completed", duration_minutes=0.5),
     )
-    assert r_done["status"] == "completed"
-    assert len(completions) == 1
-    assert completions[0]["high_conf"] == 1
-    assert completions[0]["match_rate"] == 100.0
+    assert r_done == {"status": "completed", "cancel_requested": False}
+    assert db_calls == []
 
 
 @pytest.mark.usefixtures("pg")
-def test_host_managed_upload_endpoint_lifecycle(monkeypatch):
+def test_upload_never_persists_or_surfaces_in_db_and_frontend_apis(pg, monkeypatch):
+    from sqlalchemy import text
+
+    from backend.api.middleware.audit_logging_middleware import AuditLoggingMiddleware
+    from backend.services import job_callback_service
+
+    with pg.begin() as conn:
+        conn.execute(text("TRUNCATE processed_skus, jobs, batches, api_requests CASCADE"))
+
     dispatched = []
     monkeypatch.setattr(
         "backend.services.engine_gateway_service.dispatch_upload_job",
@@ -235,37 +215,128 @@ def test_host_managed_upload_endpoint_lifecycle(monkeypatch):
     )
 
     app = FastAPI()
+    app.add_middleware(AuditLoggingMiddleware)
     app.include_router(api_router)
     client = TestClient(app)
 
-    create_resp = client.post(
-        "/upload",
-        json={
-            "outlet_id_or_name": "91212",
-            "sheet_name": "91212_Test Outlet",
-            "domain": "food",
-            "host_managed": True,
-            "skus": [{"Name": "Cheese Kottu", "RefID": "REF-1"}],
-        },
-    )
-    assert create_resp.status_code == 200
-    job_id = create_resp.json()["job_id"]
-    assert dispatched == []
+    try:
+        create_resp = client.post(
+            "/upload",
+            json={
+                "outlet_id_or_name": "91212",
+                "sheet_name": "91212_Test Outlet",
+                "domain": "food",
+                "host_managed": True,
+                "skus": [{"Name": "Cheese Kottu", "RefID": "REF-1"}],
+            },
+        )
+        assert create_resp.status_code == 200
+        job_id = create_resp.json()["job_id"]
+        assert dispatched == []
 
-    prog_resp = client.patch(
-        f"/upload/{job_id}",
-        json={"status": "running", "stage": "uploading", "progress_pct": 40.0},
-    )
-    assert prog_resp.status_code == 200
-    assert prog_resp.json()["cancel_requested"] is False
+        assert (
+            client.patch(
+                f"/upload/{job_id}",
+                json={"status": "running", "stage": "uploading", "progress_pct": 40.0},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.patch(
+                f"/upload/{job_id}",
+                json={"status": "completed", "duration_minutes": 0.25},
+            ).status_code
+            == 200
+        )
 
-    done_resp = client.patch(
-        f"/upload/{job_id}",
-        json={"status": "completed", "duration_minutes": 0.25},
-    )
-    assert done_resp.status_code == 200
+        # Even direct engine callback for task="upload" must skip processed_skus/jobs writes
+        assert (
+            job_callback_service.record_job_completion(
+                job_id=job_id,
+                domain="food",
+                task="upload",
+                results=[{"status": "High (Uploaded)", "sku_name": "Cheese Kottu"}],
+                rule_version="",
+                duration_minutes=0.1,
+                high_conf=1,
+                med_conf=0,
+                low_conf=0,
+                match_rate=100.0,
+            )
+            == 0
+        )
 
-    job_resp = client.get(f"/jobs/{job_id}")
-    assert job_resp.status_code == 200
-    assert job_resp.json()["status"] == "completed"
-    assert job_resp.json()["target_sheet"] == "91212"
+        with pg.connect() as conn:
+            assert conn.execute(text("SELECT COUNT(*) FROM jobs")).scalar() == 0
+            assert conn.execute(text("SELECT COUNT(*) FROM processed_skus")).scalar() == 0
+            assert conn.execute(text("SELECT COUNT(*) FROM api_requests")).scalar() == 0
+
+        assert client.get(f"/jobs/{job_id}").status_code == 404
+
+        # Seed legacy upload + regular rows to confirm all read endpoints filter upload out
+        with pg.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO jobs (id, batch_id, type, status, current_stage, total_items, domain, sheet_name, started_at)
+                    VALUES
+                        ('up_legacy', 'up_legacy', 'upload', 'completed', 'done', 1, 'food', '91212_Legacy', now()),
+                        ('tag_1', 'tag_1', 'pipeline', 'completed', 'done', 1, 'food', 'Menu Tab', now())
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO processed_skus (id, batch_id, sku_index, rule_version, sku_name, domain, confidence, match_source)
+                    VALUES
+                        ('ps_up_legacy', 'up_legacy', 0, 'v1', 'Legacy Upload SKU', 'food', 0.0, 'Matcher'),
+                        ('ps_tag_1', 'tag_1', 0, 'v1', 'Chicken Fried Rice', 'food', 0.95, 'Matcher')
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO api_requests (id, method, path, status_code, duration_ms)
+                    VALUES
+                        ('req_up_1', 'POST', '/upload', 200, 12),
+                        ('req_up_2', 'PATCH', '/upload/up_legacy', 200, 8),
+                        ('req_pipe_1', 'POST', '/pipeline', 200, 25)
+                    """
+                )
+            )
+
+        jobs_resp = client.get("/jobs")
+        assert jobs_resp.status_code == 200
+        assert [j["id"] for j in jobs_resp.json()] == ["tag_1"]
+        assert client.get("/jobs/up_legacy").status_code == 404
+
+        skus_resp = client.get("/processed-skus")
+        assert skus_resp.status_code == 200
+        assert [s["id"] for s in skus_resp.json()] == ["ps_tag_1"]
+        assert client.get("/processed-skus/ps_up_legacy").status_code == 404
+
+        export_resp = client.get("/processed-skus/export")
+        assert "Chicken Fried Rice" in export_resp.text
+        assert "Legacy Upload SKU" not in export_resp.text
+
+        reqs_resp = client.get("/api-requests")
+        assert reqs_resp.status_code == 200
+        assert [r["id"] for r in reqs_resp.json()] == ["req_pipe_1"]
+        assert client.get("/api-requests/req_up_1").status_code == 404
+
+        stats_resp = client.get(
+            "/jobs/dashboard-stats", params={"domain": "all", "timeframe": "30d"}
+        )
+        assert stats_resp.status_code == 200
+        assert stats_resp.json()["stats"]["totalProcessedSkus"] == 1
+        assert stats_resp.json()["stats"]["totalRequests24h"] == 1
+        assert stats_resp.json()["stats"]["jobsCompleted7d"] == 1
+
+        sys_resp = client.get("/system/status")
+        assert sys_resp.status_code == 200
+        assert sys_resp.json()["processed_skus"] == 1
+    finally:
+        with pg.begin() as conn:
+            conn.execute(text("TRUNCATE processed_skus, jobs, batches, api_requests CASCADE"))

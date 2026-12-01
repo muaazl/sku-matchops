@@ -16,6 +16,7 @@ from engine.pipelines.ingestion_pipeline import DataIngestion
 from engine.preprocessing.text_normalizer import (
     format_title_case,
     normalize_sku_text,
+    parse_tag_set,
     standardize_sku_units,
 )
 
@@ -48,7 +49,7 @@ def get_catalog_records(domain: str, cat_df: pd.DataFrame | None = None) -> list
 
 
 def get_classifier_dicts(domain: str) -> dict[str, Any]:
-    """Load classifier dictionaries (GK, BT, category/region tags) from local cache or PostgreSQL."""
+    """Load classifier dictionaries (generic keywords, basic type, category/region tags) from local cache or PostgreSQL."""
     return DataIngestion.load_classifier_dictionaries(
         config.GOOGLE_SHEET_ID, domain, force_fetch=False
     )
@@ -57,12 +58,12 @@ def get_classifier_dicts(domain: str) -> dict[str, Any]:
 def suggest_tags_from_template(
     sku_name: str,
     domain: str,
-    current_bt: str | None = "",
-    exclude_bt: str | None = "",
-    exclude_gk: str | None = "",
+    current_basic_type: str | None = "",
+    exclude_basic_type: str | None = "",
+    exclude_generic_keywords: str | None = "",
 ) -> dict[str, Any]:
     """
-    Suggests BasicType (BT) and GenericKeywords (GKs) for a new SKU name
+    Suggests basic_type and generic_keywords for a new SKU name
     by matching it against a structured template of a base SKU in the catalog,
     swapping the flavor/brand attribute, and snapping to dictionary terms.
     """
@@ -136,7 +137,7 @@ def suggest_tags_from_template(
         }
 
     def find_best_template_in_records(
-        records: list[dict[str, Any]], current_bt_constraint: str = ""
+        records: list[dict[str, Any]], current_basic_type_constraint: str = ""
     ):
         best_row = None
         best_ratio = 0.0
@@ -144,7 +145,9 @@ def suggest_tags_from_template(
         best_new_entity = None
         best_entity_type = None
 
-        curr_bt_lower = current_bt_constraint.strip().lower() if current_bt_constraint else ""
+        curr_basic_type_lower = (
+            current_basic_type_constraint.strip().lower() if current_basic_type_constraint else ""
+        )
 
         for new_entity, entity_type, target_ner in entities_to_try:
             target_anchor = re.sub(
@@ -155,7 +158,7 @@ def suggest_tags_from_template(
                 continue
 
             for row in records:
-                base_sku = str(row.get("Name", "")).strip()
+                base_sku = str(row.get("name", "")).strip()
                 if (
                     not base_sku
                     or base_sku.lower() == clean_input.lower()
@@ -163,36 +166,26 @@ def suggest_tags_from_template(
                 ):
                     continue
 
-                base_bt = str(row.get("basictype", "")).strip()
-                if curr_bt_lower and base_bt:
+                base_basic_type = str(row.get("basic_type", "")).strip()
+                if curr_basic_type_lower and base_basic_type:
                     if (
-                        base_bt.lower() != curr_bt_lower
-                        and fuzz.ratio(base_bt.lower(), curr_bt_lower) < 70.0
+                        base_basic_type.lower() != curr_basic_type_lower
+                        and fuzz.ratio(base_basic_type.lower(), curr_basic_type_lower) < 70.0
                     ):
                         continue
 
                 base_entities = set()
                 if entity_type == "flavor":
-                    base_entity_val = row.get("Flavor")
-                    if (
-                        domain == config.DOMAIN_FOOD
-                        and pd.notna(base_entity_val)
-                        and str(base_entity_val).strip()
-                    ):
-                        base_entities.add(str(base_entity_val).strip().lower())
-                    else:
+                    if domain == config.DOMAIN_FOOD:
+                        base_entities = parse_tag_set(row.get("flavor"))
+                    if not base_entities:
                         dict_strong, dict_weak = target_ner._get_dict_entities(base_sku)
                         base_entities.update(dict_strong)
                         base_entities.update(dict_weak)
                 else:
-                    base_entity_val = row.get("Brand")
-                    if (
-                        domain == config.DOMAIN_MARKET
-                        and pd.notna(base_entity_val)
-                        and str(base_entity_val).strip()
-                    ):
-                        base_entities.add(str(base_entity_val).strip().lower())
-                    else:
+                    if domain == config.DOMAIN_MARKET:
+                        base_entities = parse_tag_set(row.get("brand"))
+                    if not base_entities:
                         dict_strong, dict_weak = target_ner._get_dict_entities(base_sku)
                         base_entities.update(dict_strong)
                         base_entities.update(dict_weak)
@@ -243,7 +236,9 @@ def suggest_tags_from_template(
 
     catalog_records = get_catalog_records(domain, cat_df=cat_df)
     best_match, _best_match_ratio, matched_base_entity, matched_entity_val, matched_entity_type = (
-        find_best_template_in_records(catalog_records, current_bt_constraint=current_bt or "")
+        find_best_template_in_records(
+            catalog_records, current_basic_type_constraint=current_basic_type or ""
+        )
     )
 
     if best_match is None:
@@ -253,10 +248,10 @@ def suggest_tags_from_template(
             "reason": f"No template match found in catalog for '{clean_input}' with entities: {', '.join(tried_strs)}",
         }
 
-    base_sku_name = best_match.get("Name")
-    base_bt = str(best_match.get("basictype", ""))
-    base_gk_str = str(best_match.get("Generic keywords", ""))
-    base_gk = [x.strip() for x in base_gk_str.split(",") if x.strip()]
+    base_sku_name = best_match.get("name")
+    base_basic_type = str(best_match.get("basic_type", ""))
+    base_generic_keywords_str = str(best_match.get("generic_keywords", ""))
+    base_generic_keywords = [x.strip() for x in base_generic_keywords_str.split(",") if x.strip()]
 
     base_ent_lower = (matched_base_entity or "").lower()
     new_ent_lower = (matched_entity_val or "").lower()
@@ -265,33 +260,35 @@ def suggest_tags_from_template(
         pattern = re.compile(r"\b" + re.escape(base_ent_lower) + r"\b", re.IGNORECASE)
         return pattern.sub(new_ent_lower, text)
 
-    swapped_bt_raw = swap_entity(base_bt) if base_bt else ""
-    swapped_gk_raw = [swap_entity(gk) if base_ent_lower in gk.lower() else gk for gk in base_gk]
+    swapped_basic_type_raw = swap_entity(base_basic_type) if base_basic_type else ""
+    swapped_generic_keywords_raw = [
+        swap_entity(kw) if base_ent_lower in kw.lower() else kw for kw in base_generic_keywords
+    ]
 
-    gk_dict = dicts.get("gk", [])
-    bt_dict = dicts.get("bt", [])
+    generic_keywords_dict = dicts.get("generic_keywords", [])
+    basic_type_dict = dicts.get("basic_type", [])
 
-    if not gk_dict and not cat_df.empty and "Generic keywords" in cat_df.columns:
-        all_gks = set()
-        for val in cat_df["Generic keywords"].dropna():
+    if not generic_keywords_dict and not cat_df.empty and "generic_keywords" in cat_df.columns:
+        all_generic_keywords = set()
+        for val in cat_df["generic_keywords"].dropna():
             for item in str(val).split(","):
                 item_clean = item.strip()
                 if item_clean:
-                    all_gks.add(item_clean)
-        gk_dict = list(all_gks)
+                    all_generic_keywords.add(item_clean)
+        generic_keywords_dict = list(all_generic_keywords)
 
-    if not bt_dict and not cat_df.empty and "basictype" in cat_df.columns:
-        bt_dict = list(set(cat_df["basictype"].dropna().astype(str)))
-    if not bt_dict and hasattr(classifier, "bt_labels"):
-        bt_dict = getattr(classifier, "bt_labels", [])
+    if not basic_type_dict and not cat_df.empty and "basic_type" in cat_df.columns:
+        basic_type_dict = list(set(cat_df["basic_type"].dropna().astype(str)))
+    if not basic_type_dict and hasattr(classifier, "basic_type_labels"):
+        basic_type_dict = getattr(classifier, "basic_type_labels", [])
 
-    gk_dict_map = {g.lower().strip(): g for g in gk_dict}
-    bt_dict_map = {b.lower().strip(): b for b in bt_dict}
+    generic_keywords_dict_map = {g.lower().strip(): g for g in generic_keywords_dict}
+    basic_type_dict_map = {b.lower().strip(): b for b in basic_type_dict}
 
-    def process_and_snap_tag(tag: str, is_bt: bool) -> dict[str, Any]:
+    def process_and_snap_tag(tag: str, is_basic_type: bool) -> dict[str, Any]:
         tag_clean = tag.strip()
         tag_lower = tag_clean.lower()
-        dict_map = bt_dict_map if is_bt else gk_dict_map
+        dict_map = basic_type_dict_map if is_basic_type else generic_keywords_dict_map
         new_entity_lower = matched_entity_val.lower().strip() if matched_entity_val else ""
 
         if tag_lower in dict_map:
@@ -327,29 +324,40 @@ def suggest_tags_from_template(
             "status": "new_unregistered",
         }
 
-    suggested_bt_info = process_and_snap_tag(swapped_bt_raw, is_bt=True) if swapped_bt_raw else None
-    suggested_gks_info_raw = [process_and_snap_tag(gk, is_bt=False) for gk in swapped_gk_raw]
+    suggested_basic_type_info = (
+        process_and_snap_tag(swapped_basic_type_raw, is_basic_type=True)
+        if swapped_basic_type_raw
+        else None
+    )
+    suggested_generic_keywords_info_raw = [
+        process_and_snap_tag(kw, is_basic_type=False) for kw in swapped_generic_keywords_raw
+    ]
 
     allow_unregistered = getattr(config, "ALLOW_UNREGISTERED_TEMPLATE_KEYWORDS", True)
     if not allow_unregistered:
-        if suggested_bt_info and suggested_bt_info.get("status") == "new_unregistered":
-            suggested_bt_info = None
-        suggested_gks_info_raw = [
-            item for item in suggested_gks_info_raw if item.get("status") != "new_unregistered"
+        if (
+            suggested_basic_type_info
+            and suggested_basic_type_info.get("status") == "new_unregistered"
+        ):
+            suggested_basic_type_info = None
+        suggested_generic_keywords_info_raw = [
+            item
+            for item in suggested_generic_keywords_info_raw
+            if item.get("status") != "new_unregistered"
         ]
 
-    seen_gk = set()
-    suggested_gks_info = []
-    for item in suggested_gks_info_raw:
+    seen_generic_keywords = set()
+    suggested_generic_keywords_info = []
+    for item in suggested_generic_keywords_info_raw:
         sug_lower = item["suggested"].lower().strip()
-        if sug_lower not in seen_gk:
-            seen_gk.add(sug_lower)
-            suggested_gks_info.append(item)
+        if sug_lower not in seen_generic_keywords:
+            seen_generic_keywords.add(sug_lower)
+            suggested_generic_keywords_info.append(item)
 
-    final_bt = suggested_bt_info["suggested"] if suggested_bt_info else ""
-    final_gk = [item["suggested"] for item in suggested_gks_info]
+    final_basic_type = suggested_basic_type_info["suggested"] if suggested_basic_type_info else ""
+    final_generic_keywords = [item["suggested"] for item in suggested_generic_keywords_info]
 
-    if not final_bt and not final_gk:
+    if not final_basic_type and not final_generic_keywords:
         return {"matched": False, "reason": "No new template-based tag suggestions were generated."}
 
     return {
@@ -358,26 +366,26 @@ def suggest_tags_from_template(
         "base_entity": matched_base_entity,
         "new_entity": matched_entity_val,
         "entity_type": matched_entity_type,
-        "suggested_bt": final_bt,
-        "suggested_gk": final_gk,
-        "bt_info": suggested_bt_info,
-        "gk_info": suggested_gks_info,
+        "suggested_basic_type": final_basic_type,
+        "suggested_generic_keywords": final_generic_keywords,
+        "basic_type_info": suggested_basic_type_info,
+        "generic_keywords_info": suggested_generic_keywords_info,
     }
 
 
 def resolve_template_enrichment_for_sku(
     sku_name: str,
     domain: str,
-    curr_bt: str,
-    curr_gk: str,
+    curr_basic_type: str,
+    curr_generic_keywords: str,
     status_to_check: str,
     suggest_fn=None,
 ) -> tuple[str, str, bool, str, str, dict[str, Any]]:
     """Shared template enrichment resolver for batch processing and single-SKU audits."""
     if not getattr(config, "ENABLE_TEMPLATE_TAG_ENRICHMENT", True):
         return (
-            curr_bt,
-            curr_gk,
+            curr_basic_type,
+            curr_generic_keywords,
             False,
             "",
             "",
@@ -388,8 +396,8 @@ def resolve_template_enrichment_for_sku(
         )
     if status_to_check in ["Exact Text Match", "High Confidence", "HIGH", "AUTO"]:
         return (
-            curr_bt,
-            curr_gk,
+            curr_basic_type,
+            curr_generic_keywords,
             False,
             "",
             "",
@@ -400,11 +408,11 @@ def resolve_template_enrichment_for_sku(
         )
     try:
         fn = suggest_fn or suggest_tags_from_template
-        sug_res = fn(sku_name, domain=domain, current_bt=curr_bt)
+        sug_res = fn(sku_name, domain=domain, current_basic_type=curr_basic_type)
         if not sug_res.get("matched"):
             return (
-                curr_bt,
-                curr_gk,
+                curr_basic_type,
+                curr_generic_keywords,
                 False,
                 "",
                 "",
@@ -414,31 +422,53 @@ def resolve_template_enrichment_for_sku(
                 },
             )
 
-        s_bt = sug_res.get("suggested_bt", "")
-        s_gk_list = sug_res.get("suggested_gk", [])
-        s_gk = ", ".join(s_gk_list) if isinstance(s_gk_list, list) else str(s_gk_list)
+        s_basic_type = sug_res.get("suggested_basic_type", "")
+        s_generic_keywords_list = sug_res.get("suggested_generic_keywords", [])
+        s_generic_keywords = (
+            ", ".join(s_generic_keywords_list)
+            if isinstance(s_generic_keywords_list, list)
+            else str(s_generic_keywords_list)
+        )
 
-        new_bt = s_bt or curr_bt
-        new_gk = curr_gk
-        if s_gk:
-            existing_gks = [x.strip() for x in str(curr_gk).split(",") if x.strip()]
-            template_gks = (
-                s_gk_list
-                if isinstance(s_gk_list, list)
-                else [x.strip() for x in s_gk.split(",") if x.strip()]
+        new_basic_type = s_basic_type or curr_basic_type
+        new_generic_keywords = curr_generic_keywords
+        if s_generic_keywords:
+            existing_generic_keywords = [
+                x.strip() for x in str(curr_generic_keywords).split(",") if x.strip()
+            ]
+            template_generic_keywords = (
+                s_generic_keywords_list
+                if isinstance(s_generic_keywords_list, list)
+                else [x.strip() for x in s_generic_keywords.split(",") if x.strip()]
             )
-            new_gk = ", ".join(list(dict.fromkeys(existing_gks + template_gks)))
+            new_generic_keywords = ", ".join(
+                list(dict.fromkeys(existing_generic_keywords + template_generic_keywords))
+            )
 
         details = {
             "matched_template": True,
             "base_sku": sug_res.get("base_sku", ""),
-            "template_bt": s_bt,
-            "template_gk": s_gk,
+            "template_basic_type": s_basic_type,
+            "template_generic_keywords": s_generic_keywords,
             "notes": f"Template tag enrichment applied from base SKU '{sug_res.get('base_sku', '')}'",
         }
-        return new_bt, new_gk, True, s_bt, s_gk, details
+        return (
+            new_basic_type,
+            new_generic_keywords,
+            True,
+            s_basic_type,
+            s_generic_keywords,
+            details,
+        )
     except Exception as e:
-        return curr_bt, curr_gk, False, "", "", {"matched_template": False, "error": str(e)}
+        return (
+            curr_basic_type,
+            curr_generic_keywords,
+            False,
+            "",
+            "",
+            {"matched_template": False, "error": str(e)},
+        )
 
 
 def apply_template_tag_enrichment(
@@ -456,39 +486,49 @@ def apply_template_tag_enrichment(
         for i, sku in enumerate(skus):
             if i >= len(results):
                 break
-            status_val = results[i].get("status", "") or results[i].get("bt_status", "")
+            status_val = results[i].get("status", "") or results[i].get("basic_type_status", "")
             if status_val in ["Exact Text Match", "High Confidence", "HIGH", "AUTO"] or (
-                results[i].get("bt_status", "")
+                results[i].get("basic_type_status", "")
                 in ["Exact Text Match", "High Confidence", "HIGH", "AUTO"]
             ):
                 continue
 
-            new_bt, new_gk, matched, s_bt, s_gk, _ = resolve_template_enrichment_for_sku(
-                sku.get("name", ""),
-                domain,
-                str(results[i].get("suggested_bt") or ""),
-                str(results[i].get("suggested_gk") or ""),
-                status_val,
-                suggest_fn=suggest_fn,
+            new_basic_type, new_generic_keywords, matched, s_basic_type, s_generic_keywords, _ = (
+                resolve_template_enrichment_for_sku(
+                    sku.get("name", ""),
+                    domain,
+                    str(results[i].get("suggested_basic_type") or ""),
+                    str(results[i].get("suggested_generic_keywords") or ""),
+                    status_val,
+                    suggest_fn=suggest_fn,
+                )
             )
             if not matched:
                 continue
 
-            if s_bt:
-                results[i]["suggested_bt"] = new_bt
+            if s_basic_type:
+                results[i]["suggested_basic_type"] = new_basic_type
                 if mode == "classifier":
-                    results[i]["bt_status"] = "AUTO"
-                    results[i]["bt_confidence"] = max(results[i].get("bt_confidence") or 0.0, 0.95)
+                    results[i]["basic_type_status"] = "AUTO"
+                    results[i]["basic_type_confidence"] = max(
+                        results[i].get("basic_type_confidence") or 0.0, 0.95
+                    )
                 elif mode == "pipeline":
-                    results[i]["bt_status"] = "High Confidence"
-                    results[i]["bt_confidence"] = max(results[i].get("bt_confidence") or 0.0, 0.95)
-            if s_gk:
-                results[i]["suggested_gk"] = new_gk
+                    results[i]["basic_type_status"] = "High Confidence"
+                    results[i]["basic_type_confidence"] = max(
+                        results[i].get("basic_type_confidence") or 0.0, 0.95
+                    )
+            if s_generic_keywords:
+                results[i]["suggested_generic_keywords"] = new_generic_keywords
                 if mode == "classifier":
-                    results[i]["gk_status"] = "AUTO"
-                    results[i]["gk_confidence"] = max(results[i].get("gk_confidence") or 0.0, 0.95)
+                    results[i]["generic_keywords_status"] = "AUTO"
+                    results[i]["generic_keywords_confidence"] = max(
+                        results[i].get("generic_keywords_confidence") or 0.0, 0.95
+                    )
                 elif mode == "pipeline":
-                    results[i]["gk_status"] = "High Confidence"
-                    results[i]["gk_confidence"] = max(results[i].get("gk_confidence") or 0.0, 0.95)
+                    results[i]["generic_keywords_status"] = "High Confidence"
+                    results[i]["generic_keywords_confidence"] = max(
+                        results[i].get("generic_keywords_confidence") or 0.0, 0.95
+                    )
     except Exception as e:
         logger.warning(f"Template tag enrichment failed for {mode}: {e}")

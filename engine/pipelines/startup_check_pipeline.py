@@ -40,10 +40,10 @@ def check_config() -> list[str]:
     if not (config.RERANKER_MODEL or "").strip():
         errors.append("RERANKER_MODEL is not configured.")
     for domain in (config.DOMAIN_MARKET, config.DOMAIN_FOOD):
-        bt_model = config.get_bt_model(domain)
-        if bt_model not in ("arcface", "logreg"):
+        basic_type_model = config.get_basic_type_model(domain)
+        if basic_type_model not in ("arcface", "logreg"):
             errors.append(
-                f"{domain.upper()}_BT_MODEL='{bt_model}' is invalid; must be 'arcface' or 'logreg'."
+                f"{domain.upper()}_BASIC_TYPE_MODEL='{basic_type_model}' is invalid; must be 'arcface' or 'logreg'."
             )
     return errors
 
@@ -217,9 +217,9 @@ def check_qdrant() -> list[str]:
 
 def _check_arcface_domain(domain: str) -> list[str]:
     errors: list[str] = []
-    onnx_path = Path(config.get_bt_arcface_onnx_path(domain))
-    labels_path = Path(config.get_bt_arcface_labels_path(domain))
-    meta_path = Path(config.get_arcface_dir()) / f"{domain}_bt_arcface_meta.joblib"
+    onnx_path = Path(config.get_basic_type_arcface_onnx_path(domain))
+    labels_path = Path(config.get_basic_type_arcface_labels_path(domain))
+    meta_path = Path(config.get_arcface_dir()) / f"{domain}_basic_type_arcface_meta.joblib"
 
     for label, p in (
         ("ArcFace ONNX", onnx_path),
@@ -309,7 +309,7 @@ def _check_logreg_domain(domain: str) -> list[str]:
                 f"Revert EMBEDDING_MODEL to '{trained_emb}' or run "
                 f"'python -m scripts.sync --cache rebuild --domain {domain}'."
             )
-        if not isinstance(cached, dict) or cached.get("bt_clf") is None:
+        if not isinstance(cached, dict) or cached.get("basic_type_clf") is None:
             errors.append(f"[{domain.upper()}] Corrupt LogReg classifier cache '{clf_path}'.")
     except Exception as e:
         errors.append(f"[{domain.upper()}] Failed to load LogReg cache '{clf_path}': {e}")
@@ -361,7 +361,7 @@ def _check_domain_caches_and_classifier(domain: str) -> list[str]:
         except Exception as e:
             errors.append(f"[{domain.upper()}] Corrupt weighted SKU cache '{weighted_path}': {e}")
 
-    if config.get_bt_model(domain) == "arcface":
+    if config.get_basic_type_model(domain) == "arcface":
         errors.extend(_check_arcface_domain(domain))
     else:
         errors.extend(_check_logreg_domain(domain))
@@ -404,7 +404,8 @@ def check_domain_synced(domain: str) -> list[str]:
     else:
         try:
             meta_df = joblib.load(meta_path)
-            required_cols = ("clean_text", "entities", "clean_no_weights")
+            bf_col = "flavor" if domain == config.DOMAIN_FOOD else "brand"
+            required_cols = ("clean_text", bf_col, "clean_no_weights")
             missing_cols = [c for c in required_cols if c not in meta_df.columns]
             if missing_cols:
                 errors.append(
@@ -452,8 +453,8 @@ def check_domain_synced(domain: str) -> list[str]:
             dicts = _read_json(dicts_path)
             third_tag_key = config.get_third_tag_col(domain)
             for dict_key, dict_type in (
-                ("gk", "gk"),
-                ("bt", "bt"),
+                ("generic_keywords", "generic_keywords"),
+                ("basic_type", "basic_type"),
                 (third_tag_key, third_tag_key),
             ):
                 tag_list = dicts.get(dict_key, [])

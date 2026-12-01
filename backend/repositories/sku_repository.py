@@ -13,6 +13,9 @@ from backend.models.sku_model import processed_skus
 _PROCESSED_SKU_KEY = ("batch_id", "sku_index", "rule_version")
 _PG_MAX_BIND_PARAMS = 65535
 _TIMEFRAME_INTERVALS = {"24h": "24 hours", "7d": "7 days", "30d": "30 days"}
+_EXCLUDE_UPLOAD_SKUS_CLAUSE = (
+    "NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = processed_skus.batch_id AND j.type = 'upload')"
+)
 
 
 def upsert_processed_skus(
@@ -45,11 +48,11 @@ def _build_processed_sku_filters(
     date_from: str | None = None,
     date_to: str | None = None,
     sku_name: str | None = None,
-    bt: str | None = None,
-    gk: str | None = None,
+    basic_type: str | None = None,
+    generic_keywords: str | None = None,
     match_source: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    clauses: list[str] = []
+    clauses: list[str] = [_EXCLUDE_UPLOAD_SKUS_CLAUSE]
     params: dict[str, Any] = {}
 
     if batch_id:
@@ -67,15 +70,15 @@ def _build_processed_sku_filters(
     if date_to:
         clauses.append("created_at <= CAST(:date_to AS timestamptz)")
         params["date_to"] = date_to
-    if sku_name:
+    if sku_name and sku_name.strip():
         clauses.append("sku_name ILIKE :sku_name")
-        params["sku_name"] = f"%{sku_name}%"
-    if bt:
-        clauses.append("bt ILIKE :bt")
-        params["bt"] = f"%{bt}%"
-    if gk:
-        clauses.append("gk_json ILIKE :gk")
-        params["gk"] = f"%{gk}%"
+        params["sku_name"] = f"%{sku_name.strip()}%"
+    if basic_type and basic_type.strip():
+        clauses.append("basic_type ILIKE :basic_type")
+        params["basic_type"] = f"%{basic_type.strip()}%"
+    if generic_keywords and generic_keywords.strip():
+        clauses.append("generic_keywords ILIKE :generic_keywords")
+        params["generic_keywords"] = f"%{generic_keywords.strip()}%"
     if match_source:
         source_val = match_source.strip().lower()
         if source_val == "matcher":
@@ -86,7 +89,7 @@ def _build_processed_sku_filters(
                     (match_source IS NULL OR TRIM(match_source) = '' OR LOWER(TRIM(match_source)) = 'unknown')
                     AND NOT (
                         (matched_catalog_name IS NULL OR TRIM(matched_catalog_name) = '')
-                        AND ((bt IS NOT NULL AND TRIM(bt) != '') OR (bt_confidence IS NOT NULL AND bt_confidence > 0))
+                        AND ((basic_type IS NOT NULL AND TRIM(basic_type) != '') OR (basic_type_confidence IS NOT NULL AND basic_type_confidence > 0))
                     )
                 )
             )"""
@@ -98,7 +101,7 @@ def _build_processed_sku_filters(
                 OR (
                     (match_source IS NULL OR TRIM(match_source) = '' OR LOWER(TRIM(match_source)) = 'unknown')
                     AND (matched_catalog_name IS NULL OR TRIM(matched_catalog_name) = '')
-                    AND ((bt IS NOT NULL AND TRIM(bt) != '') OR (bt_confidence IS NOT NULL AND bt_confidence > 0))
+                    AND ((basic_type IS NOT NULL AND TRIM(basic_type) != '') OR (basic_type_confidence IS NOT NULL AND basic_type_confidence > 0))
                 )
             )"""
             )
@@ -118,8 +121,8 @@ def count_and_fetch_processed_skus(
     date_from: str | None = None,
     date_to: str | None = None,
     sku_name: str | None = None,
-    bt: str | None = None,
-    gk: str | None = None,
+    basic_type: str | None = None,
+    generic_keywords: str | None = None,
     match_source: str | None = None,
     page: int = 1,
     limit: int | None = 50,
@@ -132,8 +135,8 @@ def count_and_fetch_processed_skus(
         date_from=date_from,
         date_to=date_to,
         sku_name=sku_name,
-        bt=bt,
-        gk=gk,
+        basic_type=basic_type,
+        generic_keywords=generic_keywords,
         match_source=match_source,
     )
     with get_engine().connect() as conn:
@@ -149,16 +152,26 @@ def count_and_fetch_processed_skus(
 
 
 def count_all_processed_skus() -> int:
-    """Returns total number of rows in `processed_skus`."""
+    """Returns total number of rows in `processed_skus` (excluding upload jobs)."""
     with get_engine().connect() as conn:
-        return int(conn.execute(text("SELECT COUNT(*) FROM processed_skus")).scalar() or 0)
+        return int(
+            conn.execute(
+                text(f"SELECT COUNT(*) FROM processed_skus WHERE {_EXCLUDE_UPLOAD_SKUS_CLAUSE}")
+            ).scalar()
+            or 0
+        )
 
 
 def fetch_processed_sku_by_id(sku_id: str) -> dict[str, Any] | None:
-    """Fetches a single `processed_skus` row by primary key."""
+    """Fetches a single `processed_skus` row by primary key (excluding upload jobs)."""
     with get_engine().connect() as conn:
         row = (
-            conn.execute(text("SELECT * FROM processed_skus WHERE id = :id"), {"id": sku_id})
+            conn.execute(
+                text(
+                    f"SELECT * FROM processed_skus WHERE id = :id AND {_EXCLUDE_UPLOAD_SKUS_CLAUSE}"
+                ),
+                {"id": sku_id},
+            )
             .mappings()
             .fetchone()
         )
@@ -171,7 +184,7 @@ def stream_processed_skus_partitions(
     db: Connection | None = None,
 ) -> Iterator[list[dict[str, Any]]]:
     """Streams partitions of `processed_skus` rows for CSV export while bounding memory."""
-    clauses: list[str] = []
+    clauses: list[str] = [_EXCLUDE_UPLOAD_SKUS_CLAUSE]
     params: dict[str, Any] = {}
     if ids:
         clauses.append("id = ANY(:ids)")
@@ -210,7 +223,7 @@ def stream_processed_skus_partitions(
 def _build_stats_filter(
     domain: str | None, timeframe: str | None
 ) -> tuple[list[str], dict[str, Any]]:
-    clauses: list[str] = []
+    clauses: list[str] = [_EXCLUDE_UPLOAD_SKUS_CLAUSE]
     params: dict[str, Any] = {}
     if domain and domain.lower() != "all":
         clauses.append("domain = :domain")
@@ -231,7 +244,7 @@ def aggregate_sku_source_metrics(domain: str | None, timeframe: str | None) -> l
                 WHEN LOWER(TRIM(COALESCE(match_source, ''))) IN ('matcher', 'catalogue') THEN 'Matcher'
                 WHEN LOWER(TRIM(COALESCE(match_source, ''))) = 'classifier' THEN 'Classifier'
                 WHEN matched_catalog_name IS NOT NULL AND TRIM(matched_catalog_name) != '' THEN 'Matcher'
-                WHEN (bt IS NOT NULL AND TRIM(bt) != '') OR (bt_confidence IS NOT NULL AND bt_confidence > 0) THEN 'Classifier'
+                WHEN (basic_type IS NOT NULL AND TRIM(basic_type) != '') OR (basic_type_confidence IS NOT NULL AND basic_type_confidence > 0) THEN 'Classifier'
                 ELSE 'Matcher'
             END as normalized_source,
             COUNT(*) as cnt,
@@ -250,10 +263,13 @@ def aggregate_sku_source_metrics(domain: str | None, timeframe: str | None) -> l
 
 
 def aggregate_sku_domain_counts() -> list[tuple]:
-    """Counts processed SKUs grouped by domain."""
+    """Counts processed SKUs grouped by domain (excluding upload jobs)."""
     with get_engine().connect() as conn:
         return conn.execute(
-            text("SELECT domain, COUNT(*) as count FROM processed_skus GROUP BY domain")
+            text(
+                f"SELECT domain, COUNT(*) as count FROM processed_skus "
+                f"WHERE {_EXCLUDE_UPLOAD_SKUS_CLAUSE} GROUP BY domain"
+            )
         ).fetchall()
 
 
@@ -278,15 +294,15 @@ def aggregate_sku_volume_trend(
 def aggregate_top_basic_types(
     domain: str | None, timeframe: str | None, limit: int = 10
 ) -> list[tuple]:
-    """Fetches top BasicType frequencies across processed SKUs."""
+    """Fetches top Basic Type frequencies across processed SKUs."""
     clauses, params = _build_stats_filter(domain, timeframe)
-    bt_clauses = clauses + ["bt IS NOT NULL", "bt != ''"]
-    where_bt = f"WHERE {' AND '.join(bt_clauses)}"
+    basic_type_clauses = clauses + ["basic_type IS NOT NULL", "basic_type != ''"]
+    where_basic_type = f"WHERE {' AND '.join(basic_type_clauses)}"
     query = f"""
-        SELECT bt, COUNT(*) as count
+        SELECT basic_type, COUNT(*) as count
         FROM processed_skus
-        {where_bt}
-        GROUP BY bt
+        {where_basic_type}
+        GROUP BY basic_type
         ORDER BY count DESC
         LIMIT :limit
     """
@@ -319,17 +335,17 @@ def aggregate_tag_confidence_tiers(
     auto_threshold: float,
     review_threshold: float,
 ) -> tuple[int, ...]:
-    """Computes AUTO/REVIEW/LOW bucket counts across BT, GK, and Region/Category."""
+    """Computes AUTO/REVIEW/LOW bucket counts across Basic Type, Generic Keywords, and Region/Category."""
     clauses, params = _build_stats_filter(domain, timeframe)
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     query = f"""
         SELECT
-            COALESCE(SUM(CASE WHEN bt_confidence >= :auto_t THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN bt_confidence >= :review_t AND bt_confidence < :auto_t THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN bt_confidence < :review_t THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN gk_confidence >= :auto_t THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN gk_confidence >= :review_t AND gk_confidence < :auto_t THEN 1 ELSE 0 END), 0),
-            COALESCE(SUM(CASE WHEN gk_confidence < :review_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN basic_type_confidence >= :auto_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN basic_type_confidence >= :review_t AND basic_type_confidence < :auto_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN basic_type_confidence < :review_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN generic_keywords_confidence >= :auto_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN generic_keywords_confidence >= :review_t AND generic_keywords_confidence < :auto_t THEN 1 ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN generic_keywords_confidence < :review_t THEN 1 ELSE 0 END), 0),
             COALESCE(SUM(CASE WHEN region_confidence >= :auto_t THEN 1 ELSE 0 END), 0),
             COALESCE(SUM(CASE WHEN region_confidence >= :review_t AND region_confidence < :auto_t THEN 1 ELSE 0 END), 0),
             COALESCE(SUM(CASE WHEN region_confidence < :review_t THEN 1 ELSE 0 END), 0)

@@ -19,12 +19,12 @@ export function CatalogFilterBar({
   onRegionChange,
   category,
   onCategoryChange,
-  gkContains,
-  onGkContainsChange,
+  genericKeywordsContains,
+  onGenericKeywordsContainsChange,
   brandFilter,
   onBrandFilterChange,
-  btFilter,
-  onBtFilterChange,
+  basicTypeFilter,
+  onBasicTypeFilterChange,
   onClearAdvancedFilters,
 }) {
   const datasets = getCatalogDatasets(domain);
@@ -108,8 +108,8 @@ export function CatalogFilterBar({
               size="small"
               fullWidth
               label="Generic Keywords"
-              value={gkContains}
-              onChange={(e) => onGkContainsChange(e.target.value)}
+              value={genericKeywordsContains}
+              onChange={(e) => onGenericKeywordsContainsChange(e.target.value)}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 4, md: 3 }}>
@@ -126,8 +126,8 @@ export function CatalogFilterBar({
               size="small"
               fullWidth
               label="Basic Type"
-              value={btFilter}
-              onChange={(e) => onBtFilterChange(e.target.value)}
+              value={basicTypeFilter}
+              onChange={(e) => onBasicTypeFilterChange(e.target.value)}
             />
           </Grid>
           <Grid size={{ xs: 12, sm: 4, md: 3 }}>
@@ -156,11 +156,11 @@ CatalogFilterBar.propTypes = {
   onRegionChange: PropTypes.func.isRequired,
   category: PropTypes.string.isRequired,
   onCategoryChange: PropTypes.func.isRequired,
-  gkContains: PropTypes.string.isRequired,
-  onGkContainsChange: PropTypes.func.isRequired,
+  genericKeywordsContains: PropTypes.string.isRequired,
+  onGenericKeywordsContainsChange: PropTypes.func.isRequired,
   brandFilter: PropTypes.string.isRequired,
   onBrandFilterChange: PropTypes.func.isRequired,
-  btFilter: PropTypes.string.isRequired,
-  onBtFilterChange: PropTypes.func.isRequired,
+  basicTypeFilter: PropTypes.string.isRequired,
+  onBasicTypeFilterChange: PropTypes.func.isRequired,
   onClearAdvancedFilters: PropTypes.func.isRequired,
 };

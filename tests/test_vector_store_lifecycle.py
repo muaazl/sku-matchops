@@ -129,20 +129,128 @@ def test_ensure_collection_raises_on_schema_mismatch_and_get_existing_hashes(mon
 
     # 2. Preserving row_hash in payload while excluding from searches
     sanitized = VectorStore.sanitize_catalog_payload(
-        {"Name": "Test Item", "row_hash": "abc123", "Price": "15.0"},
+        {"name": "Test Item", "row_hash": "abc123", "price": "15.0"},
         domain="market",
     )
     assert sanitized["row_hash"] == "abc123"
 
-    pt = MagicMock(payload={"db_uid": "test item#occ_1", "row_hash": "abc123"})
+    pt = MagicMock(payload={"db_uid": "test_item#occ_1", "row_hash": "abc123"})
     store.client.scroll.return_value = ([pt], None)
-    assert store.fetch_existing_hashes("market") == {"test item#occ_1": "abc123"}
+    assert store.fetch_existing_hashes("market") == {"test_item#occ_1": "abc123"}
 
     store._checked_collections.add(config.QDRANT_COLLECTION_MARKET)
-    hit = MagicMock(payload={"Name": "Test Item", "row_hash": "abc123"}, score=0.91)
+    hit = MagicMock(payload={"name": "Test Item", "row_hash": "abc123"}, score=0.91)
     store.client.query_points.return_value = MagicMock(points=[hit])
     hits = store.search_catalog_hybrid(dense_vec=[0.1, 0.2], domain="market")
-    assert hits == [{"Name": "Test Item", "_qdrant_score_": 0.91}]
+    assert hits == [{"name": "Test Item", "_qdrant_score_": 0.91}]
     assert isinstance(
         store.client.query_points.call_args.kwargs["with_payload"], PayloadSelectorExclude
     )
+
+
+def test_sanitize_catalog_payload_uses_fixed_lean_schema_and_order():
+    from engine.vector_store.vector_query_store import CATALOG_PAYLOAD_KEYS
+
+    market_row = {
+        "name": "Niromac Aloevera Jelly 80g",
+        "price": "100.00",
+        "seller_category": "CONFECTIONERY",
+        "category": "Groceries",
+        "brand": "Niromac",
+        "generic_keywords": "Jelly, Groceries",
+        "basic_type": "Jelly",
+        "clean_text": "niromac aloevera jelly 80g",
+        "clean_no_weights": "niromac aloevera jelly",
+        "token_count": 4,
+        "weight_val": (80.0, "g", "solid"),
+        "db_uid": "niromac_aloevera_jelly_80g#occ_1",
+        "row_hash": "hash_m",
+        "id": 99,
+        "domain": "market",
+    }
+    food_row = {
+        "name": "Chicken Burger",
+        "description": "Grilled chicken burger",
+        "price": 1450.0,
+        "seller_category": "BURGERS",
+        "region": "Western",
+        "flavor": "Chicken",
+        "generic_keywords": "Burger, Chicken Burger",
+        "basic_type": "Burger",
+        "clean_text": "chicken burger",
+        "token_count": 2,
+        "db_uid": "chicken_burger#occ_1",
+        "row_hash": "hash_f",
+    }
+
+    s_market = VectorStore.sanitize_catalog_payload(market_row, domain="market")
+    s_food = VectorStore.sanitize_catalog_payload(food_row, domain="food")
+
+    assert tuple(s_market.keys()) == CATALOG_PAYLOAD_KEYS
+    assert tuple(s_food.keys()) == CATALOG_PAYLOAD_KEYS
+    assert s_market == {
+        "db_uid": "niromac_aloevera_jelly_80g#occ_1",
+        "name": "Niromac Aloevera Jelly 80g",
+        "description": "",
+        "seller_category": "CONFECTIONERY",
+        "price": 100.0,
+        "basic_type": "Jelly",
+        "row_hash": "hash_m",
+    }
+    assert s_food == {
+        "db_uid": "chicken_burger#occ_1",
+        "name": "Chicken Burger",
+        "description": "Grilled chicken burger",
+        "seller_category": "BURGERS",
+        "price": 1450.0,
+        "basic_type": "Burger",
+        "row_hash": "hash_f",
+    }
+
+
+def test_search_collection_points_sparse_works_on_lean_payload_and_orders_keys():
+    store = VectorStore.__new__(VectorStore)
+    store.client = MagicMock()
+    store._checked_collections = {"market_catalog"}
+
+    # Unordered payload from Qdrant without clean_text / token_count
+    p_exact = MagicMock(
+        id="id-1",
+        score=2.0,
+        payload={
+            "basic_type": "Butter",
+            "name": "Anchor Butter 200g",
+            "price": 900.0,
+            "db_uid": "anchor_butter_200g#occ_1",
+            "description": "",
+            "seller_category": "DAIRY",
+        },
+    )
+    p_longer = MagicMock(
+        id="id-2",
+        score=2.0,
+        payload={
+            "name": "Anchor Salted Butter Spread Pack 200g",
+            "db_uid": "anchor_salted_butter_spread_pack_200g#occ_1",
+        },
+    )
+    store.client.query_points.return_value = MagicMock(points=[p_longer, p_exact])
+
+    results = store.search_collection_points(
+        collection_name="market_catalog",
+        dense_vec=[0.1, 0.2],
+        bm25_vec_dict={"1": 1.0},
+        mode="sparse",
+        normalized_query="anchor butter 200g",
+        limit=10,
+    )
+
+    assert [r["id"] for r in results] == ["id-1", "id-2"]
+    assert list(results[0]["payload"].keys()) == [
+        "db_uid",
+        "name",
+        "description",
+        "seller_category",
+        "price",
+        "basic_type",
+    ]

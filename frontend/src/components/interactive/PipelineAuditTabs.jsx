@@ -25,8 +25,12 @@ export function PipelineAuditTabs({ auditTrace, activeTab }) {
                 </Typography>
                 <Typography variant="body2">
                   <strong>Winner:</strong> {auditTrace.stage6_escalation?.escalation_winner} |{' '}
-                  <strong>Classifier BT:</strong> {auditTrace.stage6_escalation?.classifier_bt} (
-                  {Math.round((auditTrace.stage6_escalation?.classifier_bt_confidence || 0) * 100)}%)
+                  <strong>Classifier Basic Type:</strong>{' '}
+                  {auditTrace.stage6_escalation?.classifier_basic_type} (
+                  {Math.round(
+                    (auditTrace.stage6_escalation?.classifier_basic_type_confidence || 0) * 100
+                  )}
+                  %)
                 </Typography>
               </Stack>
             ) : (
@@ -57,11 +61,13 @@ export function PipelineAuditTabs({ auditTrace, activeTab }) {
         {auditTrace.stage6_escalation?.escalated ? (
           <Stack spacing={1}>
             <Typography variant="body2">
-              <strong>Predicted BT:</strong> {auditTrace.stage6_escalation.classifier_bt} (Conf:{' '}
-              {auditTrace.stage6_escalation.classifier_bt_confidence?.toFixed(4)})
+              <strong>Predicted Basic Type:</strong>{' '}
+              {auditTrace.stage6_escalation.classifier_basic_type} (Conf:{' '}
+              {auditTrace.stage6_escalation.classifier_basic_type_confidence?.toFixed(4)})
             </Typography>
             <Typography variant="body2">
-              <strong>Predicted GK:</strong> {auditTrace.stage6_escalation.classifier_gk}
+              <strong>Predicted Generic Keywords:</strong>{' '}
+              {auditTrace.stage6_escalation.classifier_generic_keywords}
             </Typography>
             <Typography variant="body2">
               <strong>Predicted Region:</strong> {auditTrace.stage6_escalation.classifier_region}

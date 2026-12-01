@@ -92,7 +92,7 @@ DOMAIN_FOOD = "food"
 QDRANT_COLLECTION_MARKET = "market_catalog"
 QDRANT_COLLECTION_FOOD = "food_catalog"
 QDRANT_TAGS_PREFIX = ""
-CACHE_SALT = "MatchOps_v3"
+CACHE_SALT = "MatchOps_v4"
 
 # --- Model Artifacts & Quantization (Strict ONNX + INT8) ---
 ONNX_DIR = DATA_DIR / "models"
@@ -340,21 +340,21 @@ refresh_model_config()
 GLINER_ONNX_FP32 = GLINER_MODEL / "model.onnx"
 GLINER_ONNX = GLINER_ONNX_FP32
 
-# --- BasicType (BT) Classifier Head Selection ---
+# --- Basic Type Classifier Head Selection ---
 # Model head type: "arcface" or "logreg"
-FOOD_BT_MODEL = os.getenv("FOOD_BT_MODEL", "arcface").lower()
-MARKET_BT_MODEL = os.getenv("MARKET_BT_MODEL", "arcface").lower()
+FOOD_BASIC_TYPE_MODEL = os.getenv("FOOD_BASIC_TYPE_MODEL", "arcface").lower()
+MARKET_BASIC_TYPE_MODEL = os.getenv("MARKET_BASIC_TYPE_MODEL", "arcface").lower()
 
-FOOD_BT_ARCFACE_INT8 = ARCFACE_DIR / "food_bt_arcface_int8.onnx"
-FOOD_BT_ARCFACE_LABELS = ARCFACE_DIR / "food_bt_arcface_labels.json"
+FOOD_BASIC_TYPE_ARCFACE_INT8 = ARCFACE_DIR / "food_basic_type_arcface_int8.onnx"
+FOOD_BASIC_TYPE_ARCFACE_LABELS = ARCFACE_DIR / "food_basic_type_arcface_labels.json"
 
-MARKET_BT_ARCFACE_INT8 = ARCFACE_DIR / "market_bt_arcface_int8.onnx"
-MARKET_BT_ARCFACE_LABELS = ARCFACE_DIR / "market_bt_arcface_labels.json"
+MARKET_BASIC_TYPE_ARCFACE_INT8 = ARCFACE_DIR / "market_basic_type_arcface_int8.onnx"
+MARKET_BASIC_TYPE_ARCFACE_LABELS = ARCFACE_DIR / "market_basic_type_arcface_labels.json"
 
 
-def get_bt_model(domain: str) -> str:
-    """Returns the configured BT model identifier ('arcface' or 'logreg') for a domain."""
-    return FOOD_BT_MODEL if domain == DOMAIN_FOOD else MARKET_BT_MODEL
+def get_basic_type_model(domain: str) -> str:
+    """Returns the configured basic_type model identifier ('arcface' or 'logreg') for a domain."""
+    return FOOD_BASIC_TYPE_MODEL if domain == DOMAIN_FOOD else MARKET_BASIC_TYPE_MODEL
 
 
 def get_arcface_dir() -> Path:
@@ -365,10 +365,10 @@ def get_arcface_dir() -> Path:
     return Path(ONNX_DIR)
 
 
-def get_bt_arcface_onnx_path(domain: str) -> Path:
-    """Returns the active ONNX artifact path for the domain's ArcFace BT model (GPU FP16/FP32 or CPU INT8)."""
+def get_basic_type_arcface_onnx_path(domain: str) -> Path:
+    """Returns the active ONNX artifact path for the domain's ArcFace basic_type model (GPU FP16/FP32 or CPU INT8)."""
     arc_dir = get_arcface_dir()
-    prefix = "food_bt_arcface" if domain == DOMAIN_FOOD else "market_bt_arcface"
+    prefix = "food_basic_type_arcface" if domain == DOMAIN_FOOD else "market_basic_type_arcface"
     path, _, _ = resolve_onnx_artifact_and_providers(
         arc_dir / f"{prefix}.onnx",
         arc_dir / f"{prefix}_fp16.onnx",
@@ -378,10 +378,12 @@ def get_bt_arcface_onnx_path(domain: str) -> Path:
     return path
 
 
-def get_bt_arcface_labels_path(domain: str) -> Path:
-    """Returns the path to the label mapping JSON for the domain's ArcFace BT model."""
+def get_basic_type_arcface_labels_path(domain: str) -> Path:
+    """Returns the path to the label mapping JSON for the domain's ArcFace basic_type model."""
     labels_name = (
-        "food_bt_arcface_labels.json" if domain == DOMAIN_FOOD else "market_bt_arcface_labels.json"
+        "food_basic_type_arcface_labels.json"
+        if domain == DOMAIN_FOOD
+        else "market_basic_type_arcface_labels.json"
     )
     return get_arcface_dir() / labels_name
 
@@ -428,27 +430,27 @@ FOOD_CATALOG_SHEET = "Food Catalog"
 MARKET_CATALOG_SHEET = "Market Catalog"
 
 # --- Classifier Constants & Thresholds ---
-COL_NAME = "Name"
-COL_DESCRIPTION = "Description"
-COL_INPUT_CATEGORY = "SellerCategory"
-COL_GK = "Generic keywords"
-COL_BT = "basictype"
+COL_NAME = "name"
+COL_DESCRIPTION = "description"
+COL_INPUT_CATEGORY = "seller_category"
+COL_GENERIC_KEYWORDS = "generic_keywords"
+COL_BASIC_TYPE = "basic_type"
 
 AUTO_THRESHOLD = 0.80
 REVIEW_THRESHOLD = 0.50
-BT_ZERO_SHOT_CONFIDENCE_THRESHOLD = 0.40
-BT_DEFAULT_CONFIDENCE_THRESHOLD = 0.50
-BT_TRAINED_CONFIDENCE_THRESHOLD = 0.40
-GK_TRAINED_CONFIDENCE_THRESHOLD = 0.60
-MAX_RERANKED_GK_TAGS = int(os.getenv("MAX_RERANKED_GK_TAGS", "5"))
+BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD = 0.40
+BASIC_TYPE_DEFAULT_CONFIDENCE_THRESHOLD = 0.50
+BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD = 0.40
+GENERIC_KEYWORDS_TRAINED_CONFIDENCE_THRESHOLD = 0.60
+MAX_RERANKED_GENERIC_KEYWORDS_TAGS = int(os.getenv("MAX_RERANKED_GENERIC_KEYWORDS_TAGS", "5"))
 
 
-def get_bt_confidence_threshold(source: str) -> float:
+def get_basic_type_confidence_threshold(source: str) -> float:
     """Returns minimum confidence required to apply predicted basic-type filter."""
     return (
-        BT_ZERO_SHOT_CONFIDENCE_THRESHOLD
+        BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD
         if source == "zero-shot"
-        else BT_DEFAULT_CONFIDENCE_THRESHOLD
+        else BASIC_TYPE_DEFAULT_CONFIDENCE_THRESHOLD
     )
 
 
@@ -462,7 +464,7 @@ TAG_SEARCH_LIMIT = 50
 LIFECYCLE_FEW_SHOT_THRESHOLD = 15  # Sample cutoff separating few-shot from centroid prototypes
 COLD_START_TAU = 0.05  # Temperature scaling for centroid cosine similarities
 FEW_SHOT_TOP_K = 15
-FEW_SHOT_GK_WEIGHT_THRESHOLD = 0.35
+FEW_SHOT_GENERIC_KEYWORDS_WEIGHT_THRESHOLD = 0.35
 ZERO_SHOT_MAX_CANDIDATES = 5
 
 # --- Domain Dish Logic & Training Mining ---
@@ -487,19 +489,59 @@ PRIMARY_DISH_TYPES = [
 ]
 UMBRELLA_MINING_THRESHOLD = 0.80
 
-CLASSIFIER_WEIGHTS = (1.0, 0.8, 0.5)  # (Name, Description, Category)
-MATCHER_WEIGHTS = (1.0, 0.3, 0.2)
+CLASSIFIER_WEIGHTS = (1.0, 0.8, 0.5)  # (Name, Description, SellerCategory)
+MATCHER_WEIGHTS = (1.0, 0.3, 0.2)  # (Name, Description, SellerCategory)
 
 # --- Schema Mapping Helpers ---
 CATALOG_COL_MAP_FOOD = {
-    "GenericKeywords": "Generic keywords",
-    "BasicType": "basictype",
+    "Dish Name": "name",
+    "Item Name": "name",
+    "Name": "name",
+    "Description": "description",
+    "SellerCategory": "seller_category",
+    "Seller Category": "seller_category",
+    "Seller_Category": "seller_category",
+    "GenericKeywords": "generic_keywords",
+    "Generic Keywords": "generic_keywords",
+    "Generic keywords": "generic_keywords",
+    "generic keywords": "generic_keywords",
+    "BasicType": "basic_type",
+    "Basic Type": "basic_type",
+    "Basic_Type": "basic_type",
+    "basictype": "basic_type",
+    "Flavor": "flavor",
+    "Flavour": "flavor",
+    "Price": "price",
     "Region": "region",
+    "Category": "region",
 }
 CATALOG_COL_MAP_MARKET = {
-    "GenericKeywords": "Generic keywords",
-    "BasicType": "basictype",
+    "Item Name": "name",
+    "Name": "name",
+    "Description": "description",
+    "SellerCategory": "seller_category",
+    "Seller Category": "seller_category",
+    "Seller_Category": "seller_category",
+    "GenericKeywords": "generic_keywords",
+    "Generic Keywords": "generic_keywords",
+    "Generic keywords": "generic_keywords",
+    "generic keywords": "generic_keywords",
+    "BasicType": "basic_type",
+    "Basic Type": "basic_type",
+    "Basic_Type": "basic_type",
+    "basictype": "basic_type",
+    "Brand": "brand",
     "Category": "category",
+    "Price": "price",
+}
+BRANDS_COL_MAP = {
+    "Brand Name": "name",
+    "Flavor Name": "name",
+    "Aliases": "aliases",
+    "Is_Weak": "is_weak",
+    "Is_Meat": "is_meat",
+    "Is_Vegetable": "is_vegetable",
+    "Is_Seafood": "is_seafood",
 }
 
 
@@ -511,7 +553,7 @@ def get_third_tag_col(domain: str) -> str:
 def resolve_input_category_col(columns) -> str:
     """Returns the raw seller-input category column name if present, avoiding target-label leakage."""
     col_map = {str(c).strip(): str(c) for c in columns}
-    for candidate in (COL_INPUT_CATEGORY, "SellerCategory", "seller_category", "Seller_Category"):
+    for candidate in (COL_INPUT_CATEGORY, "SellerCategory", "Seller_Category"):
         if candidate in col_map:
             return col_map[candidate]
     return ""

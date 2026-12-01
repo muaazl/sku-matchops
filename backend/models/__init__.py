@@ -4,12 +4,12 @@ from backend.models.audit_model import ApiRequest, api_requests
 from backend.models.base_model import Base, metadata
 from backend.models.batch_model import Batch, batches
 from backend.models.catalog_model import (
+    BasicTypeGenericKeywordsMap,
     BrandFlavor,
-    BtGkMap,
     CatalogItem,
     ClassifierDictionary,
+    basic_type_generic_keywords_map,
     brand_flavors,
-    bt_gk_map,
     catalog_items,
     classifier_dictionaries,
 )
@@ -20,9 +20,9 @@ from backend.models.sku_model import ProcessedSku, processed_skus
 __all__ = [
     "ApiRequest",
     "Base",
+    "BasicTypeGenericKeywordsMap",
     "Batch",
     "BrandFlavor",
-    "BtGkMap",
     "CatalogItem",
     "ClassifierDictionary",
     "Job",
@@ -32,9 +32,9 @@ __all__ = [
     "RuleCondition",
     "actions",
     "api_requests",
+    "basic_type_generic_keywords_map",
     "batches",
     "brand_flavors",
-    "bt_gk_map",
     "catalog_items",
     "classifier_dictionaries",
     "conditions",

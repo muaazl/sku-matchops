@@ -28,13 +28,13 @@ def test_classifier_train_and_centroids_use_seller_category_not_target(tmp_path)
     n = 16
     df = pd.DataFrame(
         {
-            "Name": [f"Item {i}" for i in range(n)],
-            "Description": [""] * n,
-            "SellerCategory": [f"SELLER_CAT_{i}" for i in range(n)],
+            "name": [f"Item {i}" for i in range(n)],
+            "description": [""] * n,
+            "seller_category": [f"SELLER_CAT_{i}" for i in range(n)],
             "category": [f"TARGET_CAT_{i % 2}" for i in range(n)],
-            "basictype": [f"BT_{i % 2}" for i in range(n)],
-            "Generic keywords": [f"kw_{i % 2}" for i in range(n)],
-            "Price": [100.0 + i for i in range(n)],
+            "basic_type": [f"BT_{i % 2}" for i in range(n)],
+            "generic_keywords": [f"kw_{i % 2}" for i in range(n)],
+            "price": [100.0 + i for i in range(n)],
         }
     )
 
@@ -54,10 +54,10 @@ def test_classifier_train_and_centroids_use_seller_category_not_target(tmp_path)
     clf.cache_dir = tmp_path
     clf.model = mock_model
     clf.cat_df = df
-    clf.bt_descs = {"BT_0": "b0", "BT_1": "b1"}
+    clf.basic_type_descs = {"BT_0": "b0", "BT_1": "b1"}
     clf.third_tag_descs = {"TARGET_CAT_0": "t0", "TARGET_CAT_1": "t1"}
     clf.third_tag_overrides = {}
-    clf.bt_to_gk_umbrella = {}
+    clf.basic_type_to_generic_keywords_umbrella = {}
     clf._trained = False
 
     orig_cache_dir = config.CACHE_DIR
@@ -80,13 +80,13 @@ def test_classifier_train_and_centroids_use_seller_category_not_target(tmp_path)
 def test_cache_manager_and_arcface_loader_and_rerank_use_seller_category(tmp_path):
     df = pd.DataFrame(
         {
-            "Name": [f"Dish {i}" for i in range(12)],
-            "Description": [""] * 12,
-            "SellerCategory": [f"MENU_CAT_{i}" for i in range(12)],
+            "name": [f"Dish {i}" for i in range(12)],
+            "description": [""] * 12,
+            "seller_category": [f"MENU_CAT_{i}" for i in range(12)],
             "region": ["Sri Lankan"] * 12,
-            "basictype": ["Curry"] * 12,
-            "Generic keywords": ["Curry"] * 12,
-            "Price": [500.0] * 12,
+            "basic_type": ["Curry"] * 12,
+            "generic_keywords": ["Curry"] * 12,
+            "price": [500.0] * 12,
         }
     )
 
@@ -124,19 +124,19 @@ def test_cache_manager_and_arcface_loader_and_rerank_use_seller_category(tmp_pat
         return_value=(df, pd.DataFrame()),
     ):
         clean_df = sync_mod.load_catalog_data("food", from_sample=False)
-    assert clean_df["Category"].tolist() == [f"MENU_CAT_{i}" for i in range(12)]
+    assert clean_df["seller_category"].tolist() == [f"MENU_CAT_{i}" for i in range(12)]
 
-    # 3. Reranker formatter uses SellerCategory and ignores target region/category
+    # 3. Reranker formatter uses seller_category and ignores target region/category
     assert "SellerCategory:" not in format_catalog_row_for_reranker(
-        {"Name": "Fish Curry", "region": "Sri Lankan", "category": "Groceries"},
+        {"name": "Fish Curry", "region": "Sri Lankan", "category": "Groceries"},
         domain="food",
     )
     assert "SellerCategory: CURRIES" in format_catalog_row_for_reranker(
-        {"Name": "Fish Curry", "SellerCategory": "CURRIES", "region": "Sri Lankan"},
+        {"name": "Fish Curry", "seller_category": "CURRIES", "region": "Sri Lankan"},
         domain="food",
     )
 
-    # 4. Row hash detects SellerCategory changes
-    h1 = calculate_row_hash({"Name": "A", "SellerCategory": "Cat1"}, domain="food")
-    h2 = calculate_row_hash({"Name": "A", "SellerCategory": "Cat2"}, domain="food")
+    # 4. Row hash detects seller_category changes
+    h1 = calculate_row_hash({"name": "A", "seller_category": "Cat1"}, domain="food")
+    h2 = calculate_row_hash({"name": "A", "seller_category": "Cat2"}, domain="food")
     assert h1 != h2

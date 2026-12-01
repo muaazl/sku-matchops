@@ -123,8 +123,8 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
                     "score": 92.5,
                     "status": "High Confidence",
                     "logic_notes": "Direct catalog match",
-                    "suggested_bt": "Butter",
-                    "suggested_gk": "Butter, Dairy",
+                    "suggested_basic_type": "Butter",
+                    "suggested_generic_keywords": "Butter, Dairy",
                     "suggested_region": "Dairy",
                 }
             ]
@@ -291,9 +291,10 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
                                 "matched_catalog_name": "Nestle Milo 400g",
                                 "score": 0.96,
                                 "status": "High Confidence",
-                                "suggested_bt": "Malt Drink",
+                                "suggested_basic_type": "Malt Drink",
                                 "pipeline_source": "Matcher",
-                                "input_entities": {"brand": ["Milo"], "flavor": []},
+                                "extracted_brands": ["Milo"],
+                                "extracted_flavors": [],
                             }
                         )
                     ],
@@ -409,7 +410,7 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
                         "query": "milk",
                         "top_k": 5,
                         "score_threshold": 0.75,
-                        "filters": {"basictype": "Milk"},
+                        "filters": {"basic_type": "Milk"},
                     },
                 )
                 self.assertEqual(s_resp.status_code, 200)
@@ -728,8 +729,8 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
             return_value={
                 "matched": True,
                 "base_sku": "Kist Nectar 200ml",
-                "suggested_bt": "Juice",
-                "suggested_gk": ["Juice", "Fruit Drink"],
+                "suggested_basic_type": "Juice",
+                "suggested_generic_keywords": ["Juice", "Fruit Drink"],
                 "suggested_region": "Beverages",
             },
         ):
@@ -738,9 +739,71 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
         self.assertEqual(resp.status, "success")
         self.assertTrue(resp.is_match)
         self.assertEqual(resp.template_used, "Kist Nectar 200ml")
-        self.assertEqual(resp.suggested_bt, "Juice")
-        self.assertEqual(resp.suggested_gk, "Juice, Fruit Drink")
+        self.assertEqual(resp.suggested_basic_type, "Juice")
+        self.assertEqual(resp.suggested_generic_keywords, "Juice, Fruit Drink")
         self.assertEqual(resp.suggested_region, "Beverages")
+
+    def test_grpc_run_single_and_classify_omit_model_fields(self):
+        from unittest.mock import MagicMock
+
+        from backend.grpc.callback_servicer import _proto_result_to_dict
+        from backend.grpc.engine_grpc_client import _pipeline_item_to_dict
+        from engine.grpc.inference_servicer import EngineInferenceServicer
+
+        servicer = EngineInferenceServicer()
+        sample_result = {
+            "sku_name": "Chicken Burger",
+            "matched_catalog_name": "Chicken Burger",
+            "score": 1.0,
+            "status": "AUTO",
+            "logic_notes": "Exact Text Match",
+            "suggested_basic_type": "Burger",
+            "basic_type_confidence": 1.0,
+            "basic_type_status": "AUTO",
+            "basic_type_source": "Matcher",
+            "suggested_generic_keywords": "Burger, Chicken Burger",
+            "generic_keywords_confidence": 1.0,
+            "generic_keywords_status": "AUTO",
+            "suggested_region": "Sri Lankan",
+            "region_confidence": 1.0,
+            "region_status": "AUTO",
+            "region_source": "Matcher",
+            "rules_applied": "",
+            "pipeline_source": "Matcher",
+            "extracted_flavors": ["Chicken"],
+            "extracted_brands": [],
+        }
+
+        with patch(
+            "engine.grpc.inference_servicer.process_request",
+            return_value={"domain": "food", "total": 1, "results": [sample_result]},
+        ):
+            single_resp = servicer.RunSingle(
+                pb2.SingleRunRequest(
+                    task="pipeline",
+                    domain="food",
+                    skus=[pb2.SKUInput(name="Chicken Burger", price=750.0)],
+                ),
+                MagicMock(),
+            )
+            classify_resp = servicer.Classify(
+                pb2.ClassifyRequest(
+                    domain="food",
+                    skus=[pb2.SKUInput(name="Chicken Burger", price=750.0)],
+                ),
+                MagicMock(),
+            )
+
+        self.assertEqual(len(single_resp.results), 1)
+        self.assertEqual(len(classify_resp.results), 1)
+        pipeline_dict = _pipeline_item_to_dict(single_resp.results[0])
+        callback_dict = _proto_result_to_dict(single_resp.results[0])
+        self.assertEqual(pipeline_dict["suggested_basic_type"], "Burger")
+        self.assertEqual(callback_dict["suggested_basic_type"], "Burger")
+        self.assertNotIn("model", pipeline_dict)
+        self.assertNotIn("basic_type_model", pipeline_dict)
+        self.assertNotIn("model", callback_dict)
+        self.assertNotIn("basic_type_model", callback_dict)
 
 
 if __name__ == "__main__":

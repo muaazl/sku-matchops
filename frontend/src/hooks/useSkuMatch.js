@@ -52,8 +52,8 @@ export function useSkuMatch() {
         getTemplateSuggestions({
           sku_name: sku,
           domain,
-          exclude_bt: firstResult.suggested_bt || '',
-          exclude_gk: firstResult.suggested_gk || '',
+          exclude_basic_type: firstResult.suggested_basic_type || '',
+          exclude_generic_keywords: firstResult.suggested_generic_keywords || '',
         })
           .then((suggRes) => setSuggestions(suggRes))
           .catch((err) => console.error('Failed to fetch template suggestions:', err))

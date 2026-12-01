@@ -10,7 +10,9 @@ import * as interactiveApiService from '../services/interactiveApiService';
 import * as jobApiService from '../services/jobApiService';
 import * as ruleApiService from '../services/ruleApiService';
 import * as skuApiService from '../services/skuApiService';
+import * as vectorDbApiService from '../services/vectorDbApiService';
 import CatalogSearch from './CatalogSearch';
+import Collections from './Collections';
 import Interactive from './Interactive';
 import Jobs from './Jobs';
 import ProcessSKUs from './ProcessSKUs';
@@ -59,6 +61,12 @@ vi.mock('../services/skuApiService', () => ({
   getProcessedSkus: vi.fn(),
 }));
 
+vi.mock('../services/vectorDbApiService', () => ({
+  getCollections: vi.fn(),
+  getCollection: vi.fn(),
+  searchCollection: vi.fn(),
+}));
+
 const MOCK_RULE = {
   rule_id: '10',
   domain: 'food',
@@ -69,9 +77,15 @@ const MOCK_RULE = {
   is_active: 1,
   conditions: [
     { condition_group: 1, operator: 'AND', condition_type: 'sku_contains', value: 'prawn', negate: 0 },
-    { condition_group: 1, operator: 'AND', condition_type: 'gk_contains', value: 'Short Eats', negate: 1 },
+    {
+      condition_group: 1,
+      operator: 'AND',
+      condition_type: 'generic_keywords_contains',
+      value: 'Short Eats',
+      negate: 1,
+    },
   ],
-  actions: [{ action_type: 'add_gk', value: 'Seafood' }],
+  actions: [{ action_type: 'add_generic_keyword', value: 'Seafood' }],
 };
 
 function renderPage(ui) {
@@ -100,7 +114,7 @@ describe('Pages', () => {
           category: 'Dairy',
           brand: 'Horizon',
           flavor: 'Plain',
-          basictype: 'milk',
+          basic_type: 'milk',
           price: 5.99,
           row_hash: 'hash123',
         },
@@ -138,6 +152,32 @@ describe('Pages', () => {
         expect(catalogApiService.searchCatalog).toHaveBeenCalled();
       });
     });
+
+    it('requests canonical dataset ids for dictionary and mapping cards', async () => {
+      catalogApiService.getCatalogSummaryStats.mockResolvedValue({
+        catalog: 10,
+        generic_keywords: 5,
+        basic_type: 4,
+        category: 3,
+        brands: 2,
+        basic_type_generic_keywords_map: 6,
+      });
+
+      renderPage(<CatalogSearch />);
+
+      for (const [label, expectedDataset] of [
+        ['Generic Keywords', 'generic_keywords'],
+        ['Basic Type', 'basic_type'],
+        ['Basic Type - Generic Keywords Map', 'basic_type_generic_keywords_map'],
+      ]) {
+        fireEvent.click(screen.getAllByText(label)[0]);
+        await waitFor(() => {
+          expect(catalogApiService.searchCatalog).toHaveBeenCalledWith(
+            expect.objectContaining({ dataset: expectedDataset })
+          );
+        });
+      }
+    });
   });
 
   describe('RulesEngine', () => {
@@ -158,14 +198,14 @@ describe('Pages', () => {
 
       expect(await screen.findByText(/OR — alternative match/i)).toBeTruthy();
 
-      const actionSelect = screen.getByText('Add Generic Keyword (GK)');
+      const actionSelect = screen.getByText('Add Generic Keyword');
       fireEvent.mouseDown(actionSelect);
       const listbox = await screen.findByRole('listbox');
-      expect(within(listbox).getByText('Set Basic Type (BT)')).toBeTruthy();
+      expect(within(listbox).getByText('Set Basic Type')).toBeTruthy();
       expect(within(listbox).queryByText(/set_visibility|Set Visibility/i)).toBeNull();
       expect(within(listbox).queryByText(/normalize_sku|Normalize SKU/i)).toBeNull();
 
-      fireEvent.click(within(listbox).getByText('Set Basic Type (BT)'));
+      fireEvent.click(within(listbox).getByText('Set Basic Type'));
       fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
 
       await waitFor(() => {
@@ -177,7 +217,7 @@ describe('Pages', () => {
       expect(savedPayload.conditions[1].operator).toBe('OR');
       expect(savedPayload.conditions[1].condition_group).toBe(2);
       expect(savedPayload.conditions[1].negate).toBe(1);
-      expect(savedPayload.actions[0].action_type).toBe('set_bt');
+      expect(savedPayload.actions[0].action_type).toBe('set_basic_type');
     });
   });
 
@@ -207,13 +247,13 @@ describe('Pages', () => {
             matched_catalog_name: 'Red Bull 250ml',
             score: 0.94,
             status: 'confident',
-            suggested_bt: 'Energy Drink',
-            bt_confidence: 0.95,
-            bt_status: 'confident',
-            bt_source: 'trained',
-            suggested_gk: 'Beverages, Energy Drink',
-            gk_confidence: 0.9,
-            gk_status: 'confident',
+            suggested_basic_type: 'Energy Drink',
+            basic_type_confidence: 0.95,
+            basic_type_status: 'confident',
+            basic_type_source: 'trained',
+            suggested_generic_keywords: 'Beverages, Energy Drink',
+            generic_keywords_confidence: 0.9,
+            generic_keywords_status: 'confident',
             suggested_region: 'Western',
             region_confidence: 0.88,
             region_status: 'confident',
@@ -236,6 +276,68 @@ describe('Pages', () => {
       await waitFor(() => {
         expect(screen.queryByText(/Searching for matching template SKU/i)).toBeNull();
       });
+    });
+
+    it('falls back to catalog match score on all three tags for Matcher results with zero tag confidence', async () => {
+      interactiveApiService.runInteractiveSingle.mockResolvedValue({
+        domain: 'food',
+        results: [
+          {
+            matched_catalog_name: 'Red Bull 250ml',
+            score: 0.94,
+            status: 'High Confidence',
+            pipeline_source: 'Matcher',
+            suggested_basic_type: 'Energy Drink',
+            basic_type_confidence: 0.0,
+            basic_type_status: 'High Confidence',
+            suggested_generic_keywords: 'Beverages, Energy Drink',
+            generic_keywords_confidence: 0.0,
+            generic_keywords_status: 'High Confidence',
+            suggested_region: 'Western',
+            region_confidence: 0.0,
+            region_status: 'High Confidence',
+            rules_applied: [],
+          },
+        ],
+      });
+
+      renderPage(<Interactive />);
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      expect(await screen.findByText('Red Bull 250ml')).toBeTruthy();
+      expect(screen.getAllByText('94%')).toHaveLength(4);
+      expect(screen.queryByText('0%')).toBeNull();
+    });
+
+    it('preserves zero tag confidence when pipeline_source is Classifier', async () => {
+      interactiveApiService.runInteractiveSingle.mockResolvedValue({
+        domain: 'food',
+        results: [
+          {
+            matched_catalog_name: 'Weak Match',
+            score: 0.35,
+            status: 'Low / Rejected',
+            pipeline_source: 'Classifier',
+            suggested_basic_type: 'Energy Drink',
+            basic_type_confidence: 0.91,
+            basic_type_status: 'AUTO',
+            suggested_generic_keywords: 'Beverages',
+            generic_keywords_confidence: 0.0,
+            generic_keywords_status: 'LOW',
+            suggested_region: 'Western',
+            region_confidence: 0.85,
+            region_status: 'AUTO',
+            rules_applied: [],
+          },
+        ],
+      });
+
+      renderPage(<Interactive />);
+      fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+
+      expect(await screen.findByText('Weak Match')).toBeTruthy();
+      expect(screen.getByText('0%')).toBeTruthy();
+      expect(screen.queryByText('35%')).toBeTruthy();
     });
   });
 
@@ -295,9 +397,9 @@ describe('Pages', () => {
           {
             id: 'sku_1',
             sku_name: 'Anchor Butter 200g',
-            bt: 'Butter',
-            gk_json: '["Dairy"]',
-            region: 'Dairy & Spreads',
+            basic_type: 'Butter',
+            generic_keywords: '["Dairy"]',
+            category: 'Dairy & Spreads',
             confidence: 0.96,
           },
         ],
@@ -314,6 +416,103 @@ describe('Pages', () => {
       });
       expect(await screen.findByText('Anchor Butter 200g')).toBeTruthy();
       expect(screen.getByText('Butter')).toBeTruthy();
+    });
+
+    it('displays confidence percentages in SkuDetailDrawer and sends basic_type/generic_keywords filters', async () => {
+      jobApiService.getJobs.mockResolvedValue({
+        data: [
+          {
+            id: '2264',
+            sheet_name: 'Burgers Batch',
+            domain: 'food',
+            task: 'pipeline',
+            status: 'completed',
+            total_items: 1,
+            high_conf: 1,
+          },
+        ],
+        total: 1,
+      });
+      skuApiService.getProcessedSkus.mockResolvedValue({
+        data: [
+          {
+            id: 'ea8b356b-f376-4a9e-a042-cd551070a570',
+            batch_id: '2264',
+            sku_name: 'Chicken Burger',
+            domain: 'food',
+            basic_type: 'Burger',
+            generic_keywords: '["Burger", "Chicken Burger"]',
+            region: 'Sri Lankan',
+            confidence: 1.0,
+            match_source: 'Matcher',
+            rules_applied: '',
+            logic_notes: 'Exact Text Match',
+            matched_catalog_name: 'Chicken Burger',
+            match_score: 1.0,
+            basic_type_confidence: 1.0,
+            generic_keywords_confidence: 1.0,
+            region_confidence: 1.0,
+          },
+        ],
+        total: 1,
+      });
+
+      renderPage(<SkuResults />);
+      fireEvent.click(await screen.findByText('Burgers Batch'));
+      fireEvent.click((await screen.findAllByText('Chicken Burger'))[0]);
+
+      expect(await screen.findByText('Basic Type Confidence')).toBeTruthy();
+      expect(screen.getAllByText('100%')).toHaveLength(5);
+      expect(screen.queryByText('N/A')).toBeNull();
+
+      fireEvent.change(screen.getByLabelText('Basic Type'), { target: { value: 'Burger' } });
+      fireEvent.change(screen.getByLabelText('Generic Keywords'), { target: { value: 'Chicken Burger' } });
+
+      await waitFor(() => {
+        expect(skuApiService.getProcessedSkus).toHaveBeenCalledWith(
+          expect.objectContaining({
+            basic_type: 'Burger',
+            generic_keywords: 'Chicken Burger',
+          })
+        );
+      });
+    });
+  });
+
+  describe('Collections', () => {
+    it('displays seller_category in the vector search results table', async () => {
+      vectorDbApiService.getCollections.mockResolvedValue({
+        collections: ['food_catalog'],
+        details: { food_catalog: { status: 'green', points_count: 10, segments_count: 1 } },
+      });
+      vectorDbApiService.searchCollection.mockResolvedValue({
+        results: [
+          {
+            id: 'pt_1',
+            score: 0.9123,
+            payload: {
+              db_uid: 'devilled_beef#occ_1',
+              name: 'Devilled Beef',
+              description: 'Fiery stir fried devilled beef with green chilies.',
+              seller_category: 'Curries',
+              price: 950,
+              basic_type: 'Curry',
+            },
+          },
+        ],
+      });
+
+      renderPage(<Collections />);
+      expect(await screen.findByText('food_catalog')).toBeTruthy();
+      const searchInput = await screen.findByPlaceholderText(/e\.g\. coca cola/i);
+      fireEvent.change(searchInput, { target: { value: 'devilled beef' } });
+      await waitFor(() => {
+        expect(screen.getByLabelText('Collection').textContent).toContain('food_catalog');
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+      expect(await screen.findByText('Devilled Beef')).toBeTruthy();
+      expect(screen.getByText('Curries')).toBeTruthy();
     });
   });
 });

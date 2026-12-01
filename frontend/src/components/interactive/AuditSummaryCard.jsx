@@ -33,9 +33,9 @@ export function AuditSummaryCard({ auditTrace, sku, domain, auditTask, isClassif
               <Stack spacing={0.5} sx={{ mt: 0.5 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <Typography variant="body1" fontWeight={600}>
-                    {auditTrace.final_output?.suggested_bt || '(None)'}
+                    {auditTrace.final_output?.suggested_basic_type || '(None)'}
                   </Typography>
-                  <StatusChip status={auditTrace.final_output?.bt_status || 'LOW'} />
+                  <StatusChip status={auditTrace.final_output?.basic_type_status || 'LOW'} />
                 </Box>
                 <Typography variant="body2" color="text.secondary">
                   <strong>{auditTrace.stage4_third_tag_classification?.tag_label || 'Category'}:</strong>{' '}
@@ -66,10 +66,11 @@ export function AuditSummaryCard({ auditTrace, sku, domain, auditTask, isClassif
             </Typography>
             <Stack spacing={0.5} sx={{ mt: 0.5 }}>
               <Typography variant="body2">
-                <strong>BT:</strong> {auditTrace.final_output?.suggested_bt || '-'}
+                <strong>Basic Type:</strong> {auditTrace.final_output?.suggested_basic_type || '-'}
               </Typography>
               <Typography variant="body2">
-                <strong>GK:</strong> {auditTrace.final_output?.suggested_gk || '-'}
+                <strong>Generic Keywords:</strong>{' '}
+                {auditTrace.final_output?.suggested_generic_keywords || '-'}
               </Typography>
               <Typography variant="body2">
                 <strong>Region/Cat:</strong> {auditTrace.final_output?.suggested_region || '-'}

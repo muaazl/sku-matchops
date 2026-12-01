@@ -1,7 +1,7 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { Box, Divider, Typography } from '@mui/material';
-import { fmtTime, formatGk } from '../../utils/formatters';
+import { fmtTime, formatGenericKeywords } from '../../utils/formatters';
 import { buildSkuAuditMetadataRows } from '../../utils/skuExportUtils';
 import RulesAppliedList from '../common/RulesAppliedList';
 import { SideDrawer } from '../common/SideDrawer';
@@ -26,11 +26,11 @@ export function SkuDetailDrawer({ selectedSku, selectedJob, onClose }) {
   const summaryPairs = selectedSku
     ? [
         ['Domain', selectedSku.domain],
-        ['Generic Keywords', formatGk(selectedSku.generic_keywords || selectedSku.gk_json)],
-        ['Basic Type', selectedSku.basic_type || selectedSku.bt],
+        ['Generic Keywords', formatGenericKeywords(selectedSku.generic_keywords)],
+        ['Basic Type', selectedSku.basic_type],
         ...(selectedSku.domain === 'food'
           ? [['Region', selectedSku.region]]
-          : [['Categories', selectedSku.categories || selectedSku.region]]),
+          : [['Categories', selectedSku.category]]),
         ['Processed at', fmtTime(selectedSku.created_at)],
       ].filter(([, v]) => v !== null && v !== undefined)
     : [];
@@ -72,7 +72,7 @@ export function SkuDetailDrawer({ selectedSku, selectedJob, onClose }) {
           <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
             Rules applied
           </Typography>
-          <RulesAppliedList rules={selectedSku.rules_applied_json} />
+          <RulesAppliedList rules={selectedSku.rules_applied} />
         </Box>
       )}
     </SideDrawer>

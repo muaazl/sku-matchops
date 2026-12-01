@@ -2,6 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Box, Chip, Divider, Typography } from '@mui/material';
 import { SideDrawer } from '../common/SideDrawer';
+import { orderPayloadKeys } from '../../utils/formatters';
 
 export function PointPayloadDrawer({ payloadPoint, onClose }) {
   const scoreDisplay = payloadPoint?.score != null ? Number(payloadPoint.score).toFixed(6) : 'N/A';
@@ -39,7 +40,7 @@ export function PointPayloadDrawer({ payloadPoint, onClose }) {
                 wordBreak: 'break-all',
               }}
             >
-              {JSON.stringify(payloadPoint.payload, null, 2)}
+              {JSON.stringify(orderPayloadKeys(payloadPoint.payload), null, 2)}
             </pre>
           </Box>
         </Box>

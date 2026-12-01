@@ -20,12 +20,14 @@ from engine.vector_store.collection_store import (
 )
 from engine.vector_store.qdrant_client_store import QdrantClientManager
 from engine.vector_store.vector_query_store import (
+    CATALOG_PAYLOAD_KEYS,
     SEARCH_PAYLOAD,
     VectorQueryStore,
     build_hybrid_prefetch,
     build_point_vectors,
     build_qdrant_filter,
     convert_hit_to_dict,
+    order_payload_keys,
     parse_sparse_dict,
     sanitize_catalog_payload,
 )
@@ -34,6 +36,7 @@ from engine.vector_store.vector_query_store import (
 class VectorStore:
     """Facade for Qdrant connection management, schema lifecycle, and hybrid retrieval."""
 
+    _CATALOG_PAYLOAD_KEYS = CATALOG_PAYLOAD_KEYS
     _SEARCH_PAYLOAD = SEARCH_PAYLOAD
 
     def __init__(self) -> None:
@@ -170,9 +173,16 @@ class VectorStore:
         return parse_sparse_dict(sparse_dict)
 
     @staticmethod
-    def sanitize_catalog_payload(raw_payload: dict[str, Any], domain: str) -> dict[str, Any]:
+    def sanitize_catalog_payload(
+        raw_payload: dict[str, Any], domain: str = config.DOMAIN_MARKET
+    ) -> dict[str, Any]:
         """Cleans raw catalog row dicts for Qdrant payload storage."""
         return sanitize_catalog_payload(raw_payload, domain)
+
+    @staticmethod
+    def order_payload_keys(payload: dict[str, Any] | None) -> dict[str, Any]:
+        """Orders Qdrant payload keys deterministically."""
+        return order_payload_keys(payload)
 
     @staticmethod
     def build_point_vectors(
@@ -243,7 +253,7 @@ class VectorStore:
         sparse_vec_dict: dict[str, float] | None = None,
         domain: str = config.DOMAIN_MARKET,
         top_k: int = config.TOP_K_RETRIEVAL,
-        bt_filter: str | None = None,
+        basic_type_filter: str | None = None,
         bm25_vec_dict: dict[str, float] | None = None,
     ) -> list[dict[str, Any]]:
         """Executes single-query hybrid RRF catalog search."""
@@ -252,7 +262,7 @@ class VectorStore:
             sparse_vec_dict=sparse_vec_dict,
             domain=domain,
             top_k=top_k,
-            bt_filter=bt_filter,
+            basic_type_filter=basic_type_filter,
             bm25_vec_dict=bm25_vec_dict,
         )
 
@@ -260,7 +270,7 @@ class VectorStore:
         self,
         dense_vecs: list[np.ndarray],
         sparse_vec_dicts: list[dict[str, float]] | None = None,
-        bt_filters: list[str | None] | None = None,
+        basic_type_filters: list[str | None] | None = None,
         domain: str = config.DOMAIN_MARKET,
         top_k: int = config.TOP_K_RETRIEVAL,
         bm25_vec_dicts: list[dict[str, float]] | None = None,
@@ -269,7 +279,7 @@ class VectorStore:
         return self._get_query_store().search_catalog_hybrid_batch(
             dense_vecs,
             sparse_vec_dicts=sparse_vec_dicts,
-            bt_filters=bt_filters,
+            basic_type_filters=basic_type_filters,
             domain=domain,
             top_k=top_k,
             bm25_vec_dicts=bm25_vec_dicts,

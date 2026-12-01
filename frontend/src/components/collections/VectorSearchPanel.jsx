@@ -143,18 +143,9 @@ export function VectorSearchPanel({
                   </StyledTableHead>
                   <StyledTableBody>
                     {results.map((r) => {
-                      const name =
-                        r.payload?.Name || r.payload?.name || r.payload?.catalog_name || r.payload?.tag || 'N/A';
-                      const desc = r.payload?.Description || r.payload?.description || '—';
-                      const sellerCategory =
-                        r.payload?.SellerCategory ||
-                        r.payload?.['Seller Category'] ||
-                        r.payload?.Seller_Category ||
-                        r.payload?.category ||
-                        r.payload?.Category ||
-                        r.payload?.region ||
-                        r.payload?.Region ||
-                        '—';
+                      const name = r.payload?.name || r.payload?.tag || 'N/A';
+                      const desc = r.payload?.description || '—';
+                      const sellerCategory = r.payload?.seller_category || '—';
                       const dictType = r.payload?.dict_type || 'N/A';
                       const dictTypeDisplay = DICT_TYPE_LABELS[dictType] || dictType;
 

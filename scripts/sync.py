@@ -11,7 +11,7 @@ Single management script covering every offline/online setup & rebuild task:
   --db           {sync,rebuild}  PostgreSQL catalog tables (Sheets/Sample -> Postgres)
   --cache        {sync,rebuild}  Local disk caches (Feather mmap, dicts, NLP metadata)
   --qdrant       {sync,rebuild}  Qdrant hybrid vectors & classifier models
-  --arcface      {sync,rebuild}  ArcFace BasicType metric head training & INT8 ONNX export
+  --arcface      {sync,rebuild}  ArcFace Basic Type metric head training & INT8 ONNX export
 
 Shortcuts:
   (no stage flags)  Sync all 5 stages idempotently (--models/db/cache/qdrant/arcface sync)
@@ -180,7 +180,7 @@ def wipe_embedding_caches() -> None:
         "_classifier_model.pkl",
         "_row_hashes.json",
     )
-    stale_substrings = ("_classifier_bt_", "_classifier_third_tag_")
+    stale_substrings = ("_classifier_basic_type_", "_classifier_third_tag_")
     for fpath in cache_dir.iterdir():
         if not fpath.is_file():
             continue
@@ -1399,34 +1399,38 @@ def _domain_sheet_names(domain: str) -> list[str]:
     return ["Market Catalog", "Market_Brands", "Market_GK", "Market_BT", "Market_Category"]
 
 
-def _write_bt_gk_map_csv(cat_df, domain: str) -> None:
-    """Derives Classifier_BT_GK_Map_{Market,Food}.csv from a catalog DataFrame."""
-    col_bt = next(
-        (c for c in cat_df.columns if str(c).strip().lower() in ("basictype", "basic type")),
-        None,
-    )
-    col_gk = next(
+def _write_basic_type_generic_keywords_map_csv(cat_df, domain: str) -> None:
+    """Derives Classifier_Basic_Type_Generic_Keywords_Map_{Market,Food}.csv from a catalog DataFrame."""
+    col_basic_type = next(
         (
             c
             for c in cat_df.columns
-            if str(c).strip().lower() in ("generickeywords", "generic keywords")
+            if str(c).strip().lower() in ("basictype", "basic type", "basic_type")
         ),
         None,
     )
-    if not (col_bt and col_gk):
+    col_generic_keywords = next(
+        (
+            c
+            for c in cat_df.columns
+            if str(c).strip().lower() in ("generickeywords", "generic keywords", "generic_keywords")
+        ),
+        None,
+    )
+    if not (col_basic_type and col_generic_keywords):
         return
     suffix = "Food" if domain == _DOMAIN_FOOD else "Market"
     grouped = (
-        cat_df[[col_bt, col_gk]]
+        cat_df[[col_basic_type, col_generic_keywords]]
         .dropna()
         .drop_duplicates()
-        .groupby(col_bt)[col_gk]
+        .groupby(col_basic_type)[col_generic_keywords]
         .apply(lambda x: ", ".join([k.strip() for k in x.unique() if str(k).strip()]))
         .reset_index()
     )
-    grouped.columns = ["basictype", "generic keywords"]
+    grouped.columns = ["basic_type", "generic_keywords"]
     grouped.to_csv(
-        _get_staged_path(f"Classifier_BT_GK_Map_{suffix}"),
+        _get_staged_path(f"Classifier_Basic_Type_Generic_Keywords_Map_{suffix}"),
         index=False,
         encoding="utf-8",
     )
@@ -1472,7 +1476,7 @@ def _stage_all_sheets(sheet_id: str, domains: list[str]) -> None:
         cat_name = "Food Catalog" if d == _DOMAIN_FOOD else "Market Catalog"
         cat_path = _get_staged_path(cat_name)
         if cat_path.exists():
-            _write_bt_gk_map_csv(pd.read_csv(cat_path, dtype=str), d)
+            _write_basic_type_generic_keywords_map_csv(pd.read_csv(cat_path, dtype=str), d)
 
 
 def _stage_all_from_excel(excel_path: Path | str, domains: list[str]) -> None:
@@ -1480,10 +1484,8 @@ def _stage_all_from_excel(excel_path: Path | str, domains: list[str]) -> None:
     import pandas as pd
 
     _STAGING_DIR.mkdir(parents=True, exist_ok=True)
-    xl = pd.ExcelFile(excel_path)
-    sheet_names = xl.sheet_names
-    for name in sheet_names:
-        df = xl.parse(name)
+    sheets = pd.read_excel(excel_path, sheet_name=None)
+    for name, df in sheets.items():
         df.to_csv(_get_staged_path(name), index=False, encoding="utf-8")
         if name == "Market_Cat":
             df.to_csv(_get_staged_path("Market_Category"), index=False, encoding="utf-8")
@@ -1492,10 +1494,10 @@ def _stage_all_from_excel(excel_path: Path | str, domains: list[str]) -> None:
 
     for d in domains:
         suffix = "Food" if d == _DOMAIN_FOOD else "Market"
-        map_name = f"Classifier_BT_GK_Map_{suffix}"
+        map_name = f"Classifier_Basic_Type_Generic_Keywords_Map_{suffix}"
         cat_name = "Food Catalog" if d == _DOMAIN_FOOD else "Market Catalog"
-        if map_name not in sheet_names and cat_name in sheet_names:
-            _write_bt_gk_map_csv(xl.parse(cat_name), d)
+        if map_name not in sheets and cat_name in sheets:
+            _write_basic_type_generic_keywords_map_csv(sheets[cat_name], d)
 
 
 def _cleanup_staged_sheets() -> None:
@@ -1519,7 +1521,7 @@ def reset_catalog_tables(domain: str | None = None) -> None:
                     "catalog_items",
                     "brand_flavors",
                     "classifier_dictionaries",
-                    "bt_gk_map",
+                    "basic_type_generic_keywords_map",
                 ):
                     conn.execute(
                         text(f"DELETE FROM {table} WHERE domain = :domain"), {"domain": domain}
@@ -1530,11 +1532,11 @@ def reset_catalog_tables(domain: str | None = None) -> None:
             else:
                 conn.execute(
                     text(
-                        "TRUNCATE catalog_items, brand_flavors, classifier_dictionaries, bt_gk_map RESTART IDENTITY"
+                        "TRUNCATE catalog_items, brand_flavors, classifier_dictionaries, basic_type_generic_keywords_map RESTART IDENTITY"
                     )
                 )
                 logger.info(
-                    "Emptied catalog_items, brand_flavors, classifier_dictionaries, and bt_gk_map tables."
+                    "Emptied catalog_items, brand_flavors, classifier_dictionaries, and basic_type_generic_keywords_map tables."
                 )
     except Exception as e:
         logger.warning(f"Error while resetting catalog tables: {e}")
@@ -1573,7 +1575,7 @@ def sync_db(domain: str, sheet_id: str, mode: str):
     from backend.repositories.database_init_repository import initialize_database_schema
     from backend.services.catalog_sync_service import (
         compute_and_store_dictionary_counts,
-        sync_bt_gk_map_to_database,
+        sync_basic_type_generic_keywords_map_to_database,
         sync_catalog_to_database,
         sync_classifier_dictionaries_to_database,
     )
@@ -1585,7 +1587,7 @@ def sync_db(domain: str, sheet_id: str, mode: str):
 
     cat_df, _ = sync_catalog_to_database(sheet_id, domain=domain)
     sync_classifier_dictionaries_to_database(sheet_id, domain=domain)
-    sync_bt_gk_map_to_database(sheet_id, domain=domain, cat_df=cat_df)
+    sync_basic_type_generic_keywords_map_to_database(sheet_id, domain=domain, cat_df=cat_df)
     compute_and_store_dictionary_counts(domain, cat_df=cat_df)
     return cat_df
 
@@ -1619,8 +1621,6 @@ def sync_cache(domain: str, sheet_id: str, mode: str) -> None:
 
     if rebuild or not catalog_cache_path.exists() or not brands_cache_path.exists():
         cat_df_feather = cat_df.copy()
-        if "entities" in cat_df_feather.columns:
-            cat_df_feather = cat_df_feather.drop(columns=["entities"])
         if "weight_val" in cat_df_feather.columns:
             cat_df_feather["weight_val"] = cat_df_feather["weight_val"].astype(str)
         cat_df_feather = cat_df_feather.reset_index(drop=True)
@@ -1731,7 +1731,7 @@ def sync_qdrant(domain: str, mode: str) -> None:
     clf_cache_path = Path(config.CACHE_DIR) / f"{domain}_classifier_model.pkl"
     need_classifier_train = do_full_rebuild or not clf_cache_path.exists()
 
-    if config.get_bt_model(domain) == "arcface":
+    if config.get_basic_type_model(domain) == "arcface":
         sync_arcface(domain, mode="sync")
 
     logger.info(f"[{domain.upper()}] Training classifier & syncing catalog vectors to Qdrant...")
@@ -1743,7 +1743,7 @@ def sync_qdrant(domain: str, mode: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. ArcFace BasicType Head (--arcface)
+# 3. ArcFace Basic Type Head (--arcface)
 # ---------------------------------------------------------------------------
 
 
@@ -1752,7 +1752,7 @@ def load_catalog_data(
     from_sample: bool = False,
     sample_file: Path | str = "data/sample/SampleData.xlsx",
 ):
-    """Loads and standardizes labeled catalog data for ArcFace BT training."""
+    """Loads and standardizes labeled catalog data for ArcFace Basic Type training."""
     import pandas as pd
 
     from engine.core import config
@@ -1782,9 +1782,9 @@ def load_catalog_data(
         raise ValueError(f"[{domain.upper()}] No catalog data found for ArcFace training.")
 
     col_map = {c.lower().replace(" ", "").replace("_", ""): c for c in df.columns}
-    bt_col = next((col_map[c] for c in ("basictype", "bt") if c in col_map), None)
-    if not bt_col:
-        raise ValueError(f"[{domain.upper()}] Catalog missing BasicType column: {list(df.columns)}")
+    basic_type_col = next((col_map[c] for c in ("basictype", "bt") if c in col_map), None)
+    if not basic_type_col:
+        raise ValueError(f"[{domain.upper()}] Catalog missing Basic Type column: {list(df.columns)}")
 
     name_col = next((col_map[c] for c in ("name", "skuname", "itemname") if c in col_map), None)
     if not name_col:
@@ -1794,24 +1794,22 @@ def load_catalog_data(
     cat_col = config.resolve_input_category_col(df.columns) or None
     price_col = col_map.get("price")
 
-    df = df.fillna("")
-    clean_df = pd.DataFrame()
-    clean_df["basictype"] = df[bt_col].astype(str).str.strip()
-    clean_df["Name"] = df[name_col].astype(str).str.strip()
-    clean_df["Description"] = (
-        df[desc_col].astype(str).str.strip() if desc_col else pd.Series([""] * len(df))
-    )
-    clean_df["Category"] = (
-        df[cat_col].astype(str).str.strip() if cat_col else pd.Series([""] * len(df))
-    )
-    clean_df["Price"] = (
+    def _clean_text_series(col_name: str | None) -> pd.Series:
+        if not col_name:
+            return pd.Series([""] * len(df), index=df.index)
+        return df[col_name].astype("string").fillna("").astype(str).str.strip()
+
+    clean_df = pd.DataFrame(index=df.index)
+    clean_df["basic_type"] = _clean_text_series(basic_type_col)
+    clean_df["name"] = _clean_text_series(name_col)
+    clean_df["description"] = _clean_text_series(desc_col).replace({"nan": "", "None": ""})
+    clean_df["seller_category"] = _clean_text_series(cat_col).replace({"nan": "", "None": ""})
+    clean_df["price"] = (
         pd.to_numeric(df[price_col], errors="coerce").fillna(0.0)
         if price_col
-        else pd.Series([0.0] * len(df))
+        else pd.Series([0.0] * len(df), index=df.index)
     )
-    clean_df["Description"] = clean_df["Description"].replace({"nan": "", "None": ""})
-    clean_df["Category"] = clean_df["Category"].replace({"nan": "", "None": ""})
-    clean_df = clean_df[(clean_df["basictype"] != "") & (clean_df["Name"] != "")].reset_index(
+    clean_df = clean_df[(clean_df["basic_type"] != "") & (clean_df["name"] != "")].reset_index(
         drop=True
     )
 
@@ -1822,7 +1820,7 @@ def load_catalog_data(
 
     logger.info(
         f"[{domain.upper()}] Loaded {len(clean_df)} labeled SKUs across "
-        f"{clean_df['basictype'].nunique()} unique BasicTypes."
+        f"{clean_df['basic_type'].nunique()} unique Basic Types."
     )
     return clean_df
 
@@ -1850,9 +1848,9 @@ def extract_embeddings(
             for v in series
         ]
 
-    names = _to_clean(df["Name"])
-    descs = _to_clean(df["Description"])
-    cats = _to_clean(df["Category"])
+    names = _to_clean(df["name"])
+    descs = _to_clean(df["description"])
+    cats = _to_clean(df["seller_category"])
     keys = [f"{n}||{d}||{c}" for n, d, c in zip(names, descs, cats)]
 
     sku_cache = {}
@@ -1896,7 +1894,7 @@ def extract_embeddings(
     return np.vstack([sku_cache[k] for k in keys]).astype(np.float32)
 
 
-def train_bt_arcface(
+def train_basic_type_arcface(
     domain: str,
     epochs: int = 25,
     batch_size: int = 64,
@@ -1911,7 +1909,7 @@ def train_bt_arcface(
     force_embed: bool = False,
     output_dir: Path | str | None = None,
 ) -> dict[str, str]:
-    """Trains BTArcFaceNet, exports ONNX, quantizes INT8, verifies parity, and cleans FP32."""
+    """Trains BasicTypeArcFaceNet, exports ONNX, quantizes INT8, verifies parity, and cleans FP32."""
     import joblib
     import numpy as np
     import onnxruntime as ort
@@ -1920,7 +1918,7 @@ def train_bt_arcface(
     from tqdm import tqdm
 
     from engine.core import config
-    from engine.inference.arcface_model import BTArcFaceNet, FocalLoss
+    from engine.inference.arcface_model import BasicTypeArcFaceNet, FocalLoss
 
     t_start = time.time()
     arcface_dir = Path(output_dir or config.get_arcface_dir())
@@ -1929,7 +1927,7 @@ def train_bt_arcface(
     df = load_catalog_data(domain, from_sample=from_sample, sample_file=sample_file)
     X_text = extract_embeddings(df, domain, force_embed=force_embed)
 
-    prices = np.clip(df["Price"].values.astype(np.float32).reshape(-1, 1), 0.0, None)
+    prices = np.clip(df["price"].values.astype(np.float32).reshape(-1, 1), 0.0, None)
     price_scaler = StandardScaler()
     scaled_prices = price_scaler.fit_transform(np.log1p(prices)).astype(np.float32)
 
@@ -1941,14 +1939,14 @@ def train_bt_arcface(
     assert X.shape[1] == in_features, f"Expected {in_features}-D features, got {X.shape[1]}"
 
     label_encoder = LabelEncoder()
-    y = label_encoder.fit_transform(df["basictype"].tolist())
+    y = label_encoder.fit_transform(df["basic_type"].tolist())
     num_classes = len(label_encoder.classes_)
     logger.info(f"[{domain.upper()}] ArcFace features={X.shape}, classes={num_classes}")
 
     device = torch.device(
         device_name if device_name else ("cuda" if torch.cuda.is_available() else "cpu")
     )
-    model = BTArcFaceNet(
+    model = BasicTypeArcFaceNet(
         in_features=in_features,
         hidden_features=512,
         num_classes=num_classes,
@@ -1995,8 +1993,8 @@ def train_bt_arcface(
     model.eval()
     model.to("cpu")
 
-    fp32_onnx_path = arcface_dir / f"{domain}_bt_arcface.onnx"
-    int8_onnx_path = arcface_dir / f"{domain}_bt_arcface_int8.onnx"
+    fp32_onnx_path = arcface_dir / f"{domain}_basic_type_arcface.onnx"
+    int8_onnx_path = arcface_dir / f"{domain}_basic_type_arcface_int8.onnx"
     dummy_input = torch.randn(1, in_features, dtype=torch.float32)
 
     torch.onnx.export(
@@ -2036,7 +2034,7 @@ def train_bt_arcface(
         f"[{domain.upper()}] ArcFace INT8 verified ({int8_mb:.2f} MB, max logit diff={max_diff:.4f}); cleaned FP32."
     )
 
-    labels_json_path = arcface_dir / f"{domain}_bt_arcface_labels.json"
+    labels_json_path = arcface_dir / f"{domain}_basic_type_arcface_labels.json"
     labels_meta = {
         "domain": domain,
         "num_classes": num_classes,
@@ -2055,7 +2053,7 @@ def train_bt_arcface(
     with labels_json_path.open("w", encoding="utf-8") as f:
         json.dump(labels_meta, f, indent=2, ensure_ascii=False)
 
-    meta_joblib_path = arcface_dir / f"{domain}_bt_arcface_meta.joblib"
+    meta_joblib_path = arcface_dir / f"{domain}_basic_type_arcface_meta.joblib"
     joblib.dump(
         {
             "label_encoder": label_encoder,
@@ -2068,7 +2066,7 @@ def train_bt_arcface(
     )
 
     logger.info(
-        f"[{domain.upper()}] ArcFace BT completed in {time.time() - t_start:.2f}s -> {int8_onnx_path}"
+        f"[{domain.upper()}] ArcFace Basic Type completed in {time.time() - t_start:.2f}s -> {int8_onnx_path}"
     )
     return {
         "domain": domain,
@@ -2089,8 +2087,8 @@ def sync_arcface(
     from engine.core import config
 
     _ensure_clean_embedding_caches_for_model()
-    onnx_path = Path(config.get_bt_arcface_onnx_path(domain))
-    labels_path = Path(config.get_bt_arcface_labels_path(domain))
+    onnx_path = Path(config.get_basic_type_arcface_onnx_path(domain))
+    labels_path = Path(config.get_basic_type_arcface_labels_path(domain))
 
     needs_train = mode == "rebuild" or not onnx_path.exists() or not labels_path.exists()
     if not needs_train:
@@ -2109,7 +2107,7 @@ def sync_arcface(
         logger.info(f"[{domain.upper()}] ArcFace INT8 model up-to-date — skipped.")
         return
 
-    train_bt_arcface(
+    train_basic_type_arcface(
         domain=domain,
         epochs=epochs,
         from_sample=from_sample,
@@ -2302,7 +2300,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--arcface",
         choices=["sync", "rebuild"],
         default=None,
-        help="ArcFace BasicType metric head training & INT8 export.",
+        help="ArcFace Basic Type metric head training & INT8 export.",
     )
     parser.add_argument(
         "--rebuild",

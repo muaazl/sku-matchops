@@ -58,7 +58,7 @@ export function createEmptyRule(currentRules = []) {
     condition_logic: 'AND',
     is_active: 1,
     conditions: [{ condition_group: 1, operator: 'AND', condition_type: 'sku_contains', value: '', negate: 0 }],
-    actions: [{ action_type: 'set_bt', value: '' }],
+    actions: [{ action_type: 'set_basic_type', value: '' }],
   };
 }
 
@@ -69,8 +69,8 @@ export function generateSampleForRule(rule) {
     domain: rule.domain || 'market',
     price: 10.0,
     category: 'General',
-    gk: [],
-    bt: '',
+    generic_keywords: [],
+    basic_type: '',
     region: '',
   };
 
@@ -90,10 +90,10 @@ export function generateSampleForRule(rule) {
         } else {
           excludedKeywords.push(val.toLowerCase());
         }
-      } else if (c.condition_type === 'bt_is') {
-        sampleObj.bt = c.negate ? 'Other Type' : val;
-      } else if (c.condition_type === 'gk_contains') {
-        if (!c.negate) sampleObj.gk.push(val);
+      } else if (c.condition_type === 'basic_type_is') {
+        sampleObj.basic_type = c.negate ? 'Other Type' : val;
+      } else if (c.condition_type === 'generic_keywords_contains') {
+        if (!c.negate) sampleObj.generic_keywords.push(val);
       } else if (c.condition_type === 'category_contains') {
         sampleObj.category = c.negate ? 'Other Category' : val;
       } else if (c.condition_type === 'region_is') {

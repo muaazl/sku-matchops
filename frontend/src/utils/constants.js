@@ -4,8 +4,8 @@ export const TASK_TYPES = ['matcher', 'classifier', 'pipeline'];
 
 export const CONDITION_TYPES = [
   'sku_contains',
-  'bt_is',
-  'gk_contains',
+  'basic_type_is',
+  'generic_keywords_contains',
   'category_contains',
   'region_is',
   'price_below',
@@ -16,8 +16,8 @@ export const CONDITION_TYPES = [
 
 export const CONDITION_LABELS = {
   sku_contains: 'SKU Name contains',
-  bt_is: 'Basic Type (BT) is',
-  gk_contains: 'Generic Keyword (GK) has',
+  basic_type_is: 'Basic Type is',
+  generic_keywords_contains: 'Generic Keywords has',
   category_contains: 'Category contains',
   region_is: 'Region is',
   price_below: 'Price is below',
@@ -26,12 +26,18 @@ export const CONDITION_LABELS = {
   flavor_is: 'Flavor type is',
 };
 
-export const ACTION_TYPES = ['set_bt', 'add_gk', 'remove_gk', 'set_region', 'set_category'];
+export const ACTION_TYPES = [
+  'set_basic_type',
+  'add_generic_keyword',
+  'remove_generic_keyword',
+  'set_region',
+  'set_category',
+];
 
 export const ACTION_LABELS = {
-  set_bt: 'Set Basic Type (BT)',
-  add_gk: 'Add Generic Keyword (GK)',
-  remove_gk: 'Remove Generic Keyword (GK)',
+  set_basic_type: 'Set Basic Type',
+  add_generic_keyword: 'Add Generic Keyword',
+  remove_generic_keyword: 'Remove Generic Keyword',
   set_region: 'Set Region',
   set_category: 'Set Category',
 };
@@ -72,8 +78,8 @@ export const COLLECTION_STATUS_COLORS = {
 };
 
 export const DICT_TYPE_LABELS = {
-  gk: 'Generic Keywords',
-  bt: 'Basic Type',
+  generic_keywords: 'Generic Keywords',
+  basic_type: 'Basic Type',
   region: 'Region',
   category: 'Category',
 };

@@ -16,20 +16,20 @@ class ProcessedSku(Base):
     rule_version = Column("rule_version", Text)
     sku_name = Column("sku_name", Text)
     domain = Column("domain", Text)
-    bt = Column("bt", Text)
-    gk_json = Column("gk_json", Text)
+    basic_type = Column("basic_type", Text)
+    generic_keywords = Column("generic_keywords", Text)
     region = Column("region", Text)
     category = Column("category", Text)
-    flavor_extraction = Column("flavor_extraction", Text)
-    brand_extraction = Column("brand_extraction", Text)
+    extracted_flavors = Column("extracted_flavors", Text)
+    extracted_brands = Column("extracted_brands", Text)
     confidence = Column("confidence", Float)
     match_source = Column("match_source", Text)
-    rules_applied_json = Column("rules_applied_json", Text)
+    rules_applied = Column("rules_applied", Text)
     logic_notes = Column("logic_notes", Text)
     matched_catalog_name = Column("matched_catalog_name", Text)
     match_score = Column("match_score", Float)
-    bt_confidence = Column("bt_confidence", Float)
-    gk_confidence = Column("gk_confidence", Float)
+    basic_type_confidence = Column("basic_type_confidence", Float)
+    generic_keywords_confidence = Column("generic_keywords_confidence", Float)
     region_confidence = Column("region_confidence", Float)
     input_price = Column("input_price", Float)
     input_description = Column("input_description", Text)
@@ -58,20 +58,20 @@ class ProcessedSku(Base):
                 "confidence",
                 "match_source",
                 "matched_catalog_name",
-                "bt",
-                "bt_confidence",
+                "basic_type",
+                "basic_type_confidence",
             ],
         ),
         Index(
             "idx_processed_skus_search_trgm",
             "sku_name",
-            "bt",
-            "gk_json",
+            "basic_type",
+            "generic_keywords",
             postgresql_using="gin",
             postgresql_ops={
                 "sku_name": "gin_trgm_ops",
-                "bt": "gin_trgm_ops",
-                "gk_json": "gin_trgm_ops",
+                "basic_type": "gin_trgm_ops",
+                "generic_keywords": "gin_trgm_ops",
             },
         ),
     )

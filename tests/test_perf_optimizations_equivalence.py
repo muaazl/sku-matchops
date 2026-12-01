@@ -32,7 +32,7 @@ from engine.vector_store.vector_store import VectorStore
 
 
 def _norm_row(row: dict) -> dict:
-    clean = normalize_sku_text(standardize_sku_units(row["Name"]))
+    clean = normalize_sku_text(standardize_sku_units(row["name"]))
     return {
         **row,
         "clean_text": row.get("clean_text", clean),
@@ -66,28 +66,27 @@ def test_matcher_skips_onnx_on_unambiguous_exact_and_multisize_fuzzy_bypass():
     """Items 4 & 11: Unambiguous single-BT exact and multi-size fuzzy bypasses skip ONNX embed + BT."""
     catalog_rows = [
         {
-            "Name": "Coca Cola Can 330ml",
-            "Brand": "Coca Cola",
-            "basictype": "Soft Drinks",
-            "Generic keywords": "Cola, Soda",
+            "name": "Coca Cola Can 330ml",
+            "brand": "coca cola",
+            "basic_type": "Soft Drinks",
+            "generic_keywords": "Cola, Soda",
             "weight_val": (330.0, "ml", "liquid"),
-            "entities": {"brand": {"coca cola"}, "flavor": set()},
         },
         {
-            "Name": "Smak Hot & Spicy Mixture 200g",
-            "Brand": "Smak",
-            "basictype": "Snacks",
-            "Generic keywords": "Mixture",
+            "name": "Smak Hot & Spicy Mixture 200g",
+            "brand": "smak",
+            "flavor": "hot, spicy",
+            "basic_type": "Snacks",
+            "generic_keywords": "Mixture",
             "weight_val": (200.0, "g", "solid"),
-            "entities": {"brand": {"smak"}, "flavor": {"hot", "spicy"}},
         },
         {
-            "Name": "Smak Hot & Spicy Mixture 150g",
-            "Brand": "Smak",
-            "basictype": "Snacks",
-            "Generic keywords": "Mixture",
+            "name": "Smak Hot & Spicy Mixture 150g",
+            "brand": "smak",
+            "flavor": "hot, spicy",
+            "basic_type": "Snacks",
+            "generic_keywords": "Mixture",
             "weight_val": (150.0, "g", "solid"),
-            "entities": {"brand": {"smak"}, "flavor": {"hot", "spicy"}},
         },
     ]
     mock_classifier = MagicMock()
@@ -95,54 +94,54 @@ def test_matcher_skips_onnx_on_unambiguous_exact_and_multisize_fuzzy_bypass():
 
     input_df = pd.DataFrame(
         [
-            {"Name": "Coca Cola Can 330ML"},  # Exact match
+            {"name": "Coca Cola Can 330ML"},  # Exact match
             {
-                "Name": "Smak Spicy Hot Mixture 150G"
+                "name": "Smak Spicy Hot Mixture 150G"
             },  # Multi-size token-sorted fuzzy match (same BT)
         ]
     )
     res = matcher.process_inputs(input_df)
 
-    # Zero ONNX embedding, zero ArcFace BT classification, zero Qdrant searches
+    # Zero ONNX embedding, zero ArcFace Basic Type classification, zero Qdrant searches
     mock_embed.embed_weighted_sku.assert_not_called()
-    mock_classifier.batch_predict_bt.assert_not_called()
+    mock_classifier.batch_predict_basic_type.assert_not_called()
     mock_vs.search_catalog_hybrid_batch.assert_not_called()
 
-    assert res.iloc[0]["Matched Catalog Name"] == "Coca Cola Can 330ml"
-    assert res.iloc[0]["Final Score"] == 1.0
-    assert res.iloc[0]["Status"] == "High Confidence"
-    assert res.iloc[0]["Logic Notes"] == "Exact Text Match"
+    assert res.iloc[0]["matched_catalog_name"] == "Coca Cola Can 330ml"
+    assert res.iloc[0]["score"] == 1.0
+    assert res.iloc[0]["status"] == "High Confidence"
+    assert res.iloc[0]["logic_notes"] == "Exact Text Match"
 
-    assert res.iloc[1]["Matched Catalog Name"] == "Smak Hot & Spicy Mixture 150g"
-    assert res.iloc[1]["Final Score"] == 1.0
-    assert res.iloc[1]["Status"] == "High Confidence"
-    assert "Fuzzy Match (100%)" in res.iloc[1]["Logic Notes"]
+    assert res.iloc[1]["matched_catalog_name"] == "Smak Hot & Spicy Mixture 150g"
+    assert res.iloc[1]["score"] == 1.0
+    assert res.iloc[1]["status"] == "High Confidence"
+    assert "Fuzzy Match (100%)" in res.iloc[1]["logic_notes"]
 
 
 def test_matcher_multi_bt_bypass_runs_bt_only_for_ambiguous_rows():
     """Item 4: Ambiguous multi-BT exact/fuzzy collisions run BT tie-breaking accurately."""
     catalog_rows = [
         {
-            "Name": "Classic Mint 100g",
-            "basictype": "Confectionery",
-            "Generic keywords": "Mint",
+            "name": "Classic Mint 100g",
+            "basic_type": "Confectionery",
+            "generic_keywords": "Mint",
             "weight_val": (100.0, "g", "solid"),
         },
         {
-            "Name": "Classic Mint 100g",
-            "basictype": "Herbs",
-            "Generic keywords": "Fresh Herbs",
+            "name": "Classic Mint 100g",
+            "basic_type": "Herbs",
+            "generic_keywords": "Fresh Herbs",
             "weight_val": (100.0, "g", "solid"),
         },
         {
-            "Name": "Pure Honey 500g",
-            "basictype": "Spreads",
-            "Generic keywords": "Honey",
+            "name": "Pure Honey 500g",
+            "basic_type": "Spreads",
+            "generic_keywords": "Honey",
             "weight_val": (500.0, "g", "solid"),
         },
     ]
     mock_classifier = MagicMock()
-    mock_classifier.batch_predict_bt.return_value = [("Herbs", 0.95, "arcface", None)]
+    mock_classifier.batch_predict_basic_type.return_value = [("Herbs", 0.95, "arcface", None)]
     matcher, mock_embed, _, _ = _make_matcher(catalog_rows, classifier=mock_classifier)
     mock_embed.embed_weighted_sku.return_value = {
         "dense": np.ones((1, 8), dtype=np.float32),
@@ -151,8 +150,8 @@ def test_matcher_multi_bt_bypass_runs_bt_only_for_ambiguous_rows():
 
     input_df = pd.DataFrame(
         [
-            {"Name": "Pure Honey 500g"},  # Unambiguous -> skipped from ONNX
-            {"Name": "Classic Mint 100g"},  # Multi-BT -> encoded & classified
+            {"name": "Pure Honey 500g"},  # Unambiguous -> skipped from ONNX
+            {"name": "Classic Mint 100g"},  # Multi-BT -> encoded & classified
         ]
     )
     res = matcher.process_inputs(input_df)
@@ -160,25 +159,26 @@ def test_matcher_multi_bt_bypass_runs_bt_only_for_ambiguous_rows():
     expected_clean = normalize_sku_text(standardize_sku_units("Classic Mint 100g"))
     assert mock_embed.embed_weighted_sku.call_count == 1
     assert mock_embed.embed_weighted_sku.call_args[0][0] == [expected_clean]
-    assert res.iloc[0]["BasicType"] == "Spreads"
-    assert res.iloc[1]["BasicType"] == "Herbs"
+    assert res.iloc[0]["basic_type"] == "Spreads"
+    assert res.iloc[1]["basic_type"] == "Herbs"
 
 
 def test_matcher_candidate_evaluation_matches_dataframe_reference_and_skips_noop_strip():
     """Item 11: Dict candidate evaluation & brand-strip guard match exact legacy DataFrame behavior."""
     catalog_rows = [
         {
-            "Name": "Acme Almond Milk 1L",
-            "basictype": "Dairy Alternatives",
-            "Generic keywords": "Milk, Almond, Vanilla",
+            "name": "Acme Almond Milk 1L",
+            "basic_type": "Dairy Alternatives",
+            "generic_keywords": "Milk, Almond, Vanilla",
             "category": "Beverages",
             "region": "Global",
             "weight_val": (1000.0, "ml", "liquid"),
-            "entities": {"brand": {"acme"}, "flavor": {"vanilla"}},
+            "brand": "acme",
+            "flavor": "vanilla",
         }
     ]
     mock_classifier = MagicMock()
-    mock_classifier.batch_predict_bt.return_value = [
+    mock_classifier.batch_predict_basic_type.return_value = [
         ("Dairy Alternatives", 0.92, "arcface", None),
         ("Snacks", 0.88, "arcface", None),
     ]
@@ -210,13 +210,13 @@ def test_matcher_candidate_evaluation_matches_dataframe_reference_and_skips_noop
     cand_alt = {
         **_norm_row(
             {
-                "Name": "Snack Bar 50g",
-                "basictype": "Snacks",
-                "Generic keywords": "Bar, Chocolate",
+                "name": "Snack Bar 50g",
+                "basic_type": "Snacks",
+                "generic_keywords": "Bar, Chocolate",
                 "category": "Snacks",
                 "region": "Global",
                 "weight_val": (50.0, "g", "solid"),
-                "entities": {"brand": set(), "flavor": {"chocolate"}},
+                "flavor": "chocolate",
             }
         ),
         "_qdrant_score_": 0.72,
@@ -235,8 +235,8 @@ def test_matcher_candidate_evaluation_matches_dataframe_reference_and_skips_noop
 
     input_df = pd.DataFrame(
         [
-            {"Name": "Acme Vanilla Almond Milk 1L"},
-            {"Name": "Vanilla Almond Beverage 1L"},
+            {"name": "Acme Vanilla Almond Milk 1L"},
+            {"name": "Vanilla Almond Beverage 1L"},
         ]
     )
     res = matcher.process_inputs(input_df)
@@ -247,13 +247,13 @@ def test_matcher_candidate_evaluation_matches_dataframe_reference_and_skips_noop
     assert stripped_call_names == [expected_stripped]
     assert len(mock_vs.search_catalog_hybrid_batch.call_args[0][0]) == 5
 
-    assert res.iloc[0]["Matched Catalog Name"] == "Acme Almond Milk 1L"
-    assert res.iloc[0]["Status"] == "High Confidence"
-    assert res.iloc[0]["Logic Notes"].startswith("BT-Filtered (Dairy Alternatives) |")
-    assert res.iloc[0]["GenericKeywords"] == "Milk, Almond"
+    assert res.iloc[0]["matched_catalog_name"] == "Acme Almond Milk 1L"
+    assert res.iloc[0]["status"] == "High Confidence"
+    assert res.iloc[0]["logic_notes"].startswith("Basic Type Filtered (Dairy Alternatives) |")
+    assert res.iloc[0]["generic_keywords"] == "Milk, Almond"
 
-    assert res.iloc[1]["Matched Catalog Name"] == "Acme Almond Milk 1L"
-    assert res.iloc[1]["Logic Notes"].startswith("BT-Fallback (BT: Snacks,")
+    assert res.iloc[1]["matched_catalog_name"] == "Acme Almond Milk 1L"
+    assert res.iloc[1]["logic_notes"].startswith("Basic Type Fallback (Basic Type: Snacks,")
 
 
 def test_cross_encoder_int8_exact_batch_and_activation():
@@ -412,7 +412,7 @@ def test_vector_store_search_hybrid_tags_uses_single_batch_query_and_minimal_pay
         dense_query=np.ones(8, dtype=np.float32),
         sparse_query={10: 0.5},
         limit=5,
-        filter_dict_type="BT",
+        filter_dict_type="basic_type",
         domain="market",
         bm25_query={20: 0.6},
     )
@@ -438,7 +438,7 @@ def test_vector_store_search_hybrid_tags_uses_single_batch_query_and_minimal_pay
         dense_query=np.ones(8, dtype=np.float32),
         sparse_query={10: 0.5},
         limit=5,
-        filter_dict_type="BT",
+        filter_dict_type="basic_type",
         domain="market",
         bm25_query={20: 0.6},
     )
@@ -572,14 +572,14 @@ def test_streaming_csv_export_matches_buffered_csv_and_sanitizes_formulas():
         {
             "id": "sku-1",
             "sku_name": "Coca Cola 330ml",
-            "bt": "Soft Drinks",
+            "basic_type": "Soft Drinks",
             "confidence": 0.99,
             "formula_col": "=CMD|' /C calc'!A0",
         },
         {
             "id": "sku-2",
             "sku_name": "+Plus Energy 250ml",
-            "bt": "Energy Drinks",
+            "basic_type": "Energy Drinks",
             "confidence": 0.87,
             "formula_col": "@SUM(1,2)",
         },
@@ -692,21 +692,21 @@ def test_matcher_deduplicates_identical_cross_encoder_pairs():
     catalog_rows = [
         {
             "db_uid": "uid-1",
-            "Name": "Chicken Fried Rice 250g",
-            "basictype": "Fried Rice",
-            "Generic keywords": "Fried Rice, Chicken",
+            "name": "Chicken Fried Rice 250g",
+            "basic_type": "Fried Rice",
+            "generic_keywords": "Fried Rice, Chicken",
             "region": "Chinese",
             "weight_val": (250.0, "g", "solid"),
-            "entities": {"flavor": {"chicken"}},
+            "flavor": "chicken",
         },
         {
             "db_uid": "uid-2",
-            "Name": "Chicken Fried Rice 500g",
-            "basictype": "Fried Rice",
-            "Generic keywords": "Fried Rice, Chicken",
+            "name": "Chicken Fried Rice 500g",
+            "basic_type": "Fried Rice",
+            "generic_keywords": "Fried Rice, Chicken",
             "region": "Chinese",
             "weight_val": (500.0, "g", "solid"),
-            "entities": {"flavor": {"chicken"}},
+            "flavor": "chicken",
         },
     ]
     matcher, mock_embed, mock_vs, _ = _make_matcher(catalog_rows, domain="food")
@@ -733,8 +733,8 @@ def test_matcher_deduplicates_identical_cross_encoder_pairs():
 
     input_df = pd.DataFrame(
         [
-            {"Name": "Special Chicken Fried Rice"},
-            {"Name": "Special Chicken Fried Rice"},
+            {"name": "Special Chicken Fried Rice"},
+            {"name": "Special Chicken Fried Rice"},
         ]
     )
     res = matcher.process_inputs(input_df)
@@ -742,5 +742,50 @@ def test_matcher_deduplicates_identical_cross_encoder_pairs():
     # 2 identical queries x 2 catalog rows sharing the same weight-stripped formatted text -> scored once!
     assert len(recorded_pairs) == 1
     assert len(res) == 2
-    assert res.iloc[0]["Status"] == "High Confidence"
-    assert res.iloc[1]["Status"] == "High Confidence"
+    assert res.iloc[0]["status"] == "High Confidence"
+    assert res.iloc[1]["status"] == "High Confidence"
+
+
+def test_matcher_hydrates_lean_qdrant_hits_from_in_memory_catalog():
+    """Lean Qdrant search hits hydrate GK, category, brand, and weight from RAM."""
+    catalog_rows = [
+        {
+            "db_uid": "niromac_aloevera_jelly_80g#occ_1",
+            "name": "Niromac Aloevera Jelly 80g",
+            "brand": "niromac",
+            "seller_category": "CONFECTIONERY",
+            "category": "Groceries",
+            "basic_type": "Jelly",
+            "generic_keywords": "Jelly, Groceries, Aloe Vera Jelly",
+            "price": 100.0,
+            "weight_val": (80.0, "g", "solid"),
+        }
+    ]
+    matcher, mock_embed, mock_vs, _ = _make_matcher(catalog_rows, domain="market")
+    mock_embed.embed_weighted_sku.return_value = {
+        "dense": np.ones((1, 8), dtype=np.float32),
+        "bm25": [{}],
+        "sparse": [None],
+    }
+    lean_hit = {
+        "db_uid": "niromac_aloevera_jelly_80g#occ_1",
+        "name": "Niromac Aloevera Jelly 80g",
+        "description": "",
+        "seller_category": "CONFECTIONERY",
+        "price": 100.0,
+        "basic_type": "Jelly",
+        "_qdrant_score_": 0.92,
+    }
+    mock_vs.search_catalog_hybrid_batch.return_value = [[lean_hit]]
+    mock_embed.score_cross_encoder.return_value = np.array([0.85], dtype=np.float32)
+
+    res = matcher.process_inputs(
+        pd.DataFrame([{"name": "Niromac Aloe Jelly 80g", "category": "Groceries", "price": 100.0}])
+    )
+    assert len(res) == 1
+    row = res.iloc[0]
+    assert row["matched_catalog_name"] == "Niromac Aloevera Jelly 80g"
+    assert row["basic_type"] == "Jelly"
+    assert row["generic_keywords"] == "Jelly, Groceries, Aloe Vera Jelly"
+    assert row["category"] == "Groceries"
+    assert matcher._catalog_by_uid["niromac_aloevera_jelly_80g#occ_1"]["brand"] == "niromac"

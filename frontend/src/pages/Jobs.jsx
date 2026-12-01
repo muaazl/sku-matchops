@@ -48,9 +48,7 @@ export default function Jobs() {
     enableStream: true,
   });
 
-  const handleRowClick = (row, isUpload) => {
-    if (isUpload && row.status === 'failed') return;
-
+  const handleRowClick = (row) => {
     if (['running', 'queued'].includes(row.status)) {
       setModalJobId(row.id);
     } else if (row.status === 'completed') {

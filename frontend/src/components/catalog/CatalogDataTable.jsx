@@ -95,10 +95,7 @@ export function CatalogDataTable({
             rows.map((row) => (
               <StyledTableRow key={row.id}>
                 {columns.map((col) => {
-                  const isGk = col.field === 'gk' || col.field === 'generic_keywords';
-                  const isBt = col.field === 'bt' || col.field === 'basictype';
-                  const fallback = isGk ? row.generic_keywords || row.gk : isBt ? row.basictype || row.bt : undefined;
-                  const value = row[col.field] ?? fallback;
+                  const value = row[col.field];
                   let cellContent = value;
                   if (col.renderCell) {
                     cellContent = col.renderCell({ value, row });

@@ -33,15 +33,15 @@ export default function SkuResults() {
   const [skuPage, setSkuPage] = useState(0);
   const [skuRowsPerPage, setSkuRowsPerPage] = useState(100);
   const [skuSearch, setSkuSearch] = useState('');
-  const [skuBtFilter, setSkuBtFilter] = useState('');
-  const [skuGkFilter, setSkuGkFilter] = useState('');
+  const [skuBasicTypeFilter, setSkuBasicTypeFilter] = useState('');
+  const [skuGenericKeywordsFilter, setSkuGenericKeywordsFilter] = useState('');
   const [skuSourceFilter, setSkuSourceFilter] = useState('all');
 
   useEffect(() => {
     setSkuPage(0);
     setSkuSearch('');
-    setSkuBtFilter('');
-    setSkuGkFilter('');
+    setSkuBasicTypeFilter('');
+    setSkuGenericKeywordsFilter('');
     setSkuSourceFilter('all');
   }, [selectedJob]);
 
@@ -78,8 +78,8 @@ export default function SkuResults() {
     page: skuPage,
     rowsPerPage: skuRowsPerPage,
     skuSearch,
-    skuBtFilter,
-    skuGkFilter,
+    skuBasicTypeFilter,
+    skuGenericKeywordsFilter,
     skuSourceFilter,
   });
 
@@ -200,25 +200,25 @@ export default function SkuResults() {
           />
           <TextField
             size="small"
-            label="Basic Type (BT)"
-            value={skuBtFilter}
+            label="Basic Type"
+            value={skuBasicTypeFilter}
             onChange={(e) => {
-              setSkuBtFilter(e.target.value);
+              setSkuBasicTypeFilter(e.target.value);
               setSkuPage(0);
             }}
             sx={{ width: 180 }}
-            placeholder="Filter BT..."
+            placeholder="Filter Basic Type..."
           />
           <TextField
             size="small"
-            label="Generic Keywords (GK)"
-            value={skuGkFilter}
+            label="Generic Keywords"
+            value={skuGenericKeywordsFilter}
             onChange={(e) => {
-              setSkuGkFilter(e.target.value);
+              setSkuGenericKeywordsFilter(e.target.value);
               setSkuPage(0);
             }}
             sx={{ width: 180 }}
-            placeholder="Filter GK..."
+            placeholder="Filter Generic Keywords..."
           />
           <TextField
             select
@@ -243,14 +243,16 @@ export default function SkuResults() {
         skus={skus}
         totalSkus={totalSkus}
         isLoading={isLoadingSkus}
-        hasActiveFilters={Boolean(skuSearch || skuBtFilter || skuGkFilter || skuSourceFilter !== 'all')}
+        hasActiveFilters={Boolean(
+          skuSearch || skuBasicTypeFilter || skuGenericKeywordsFilter || skuSourceFilter !== 'all'
+        )}
         page={skuPage}
         rowsPerPage={skuRowsPerPage}
         onSelectSku={setSelectedSku}
         onClearFilters={() => {
           setSkuSearch('');
-          setSkuBtFilter('');
-          setSkuGkFilter('');
+          setSkuBasicTypeFilter('');
+          setSkuGenericKeywordsFilter('');
           setSkuSourceFilter('all');
           setSkuPage(0);
         }}

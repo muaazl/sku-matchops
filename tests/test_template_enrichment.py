@@ -27,11 +27,11 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         mock_cat_df = pd.DataFrame(
             [
                 {
-                    "Name": "Alerics Chocolate Ice Cream 1l",
-                    "basictype": "Ice Cream Tub",
-                    "Generic keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub",
-                    "Flavor": "chocolate",
-                    "Brand": "Alerics",
+                    "name": "Alerics Chocolate Ice Cream 1l",
+                    "basic_type": "Ice Cream Tub",
+                    "generic_keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub",
+                    "flavor": "chocolate",
+                    "brand": "Alerics",
                 }
             ]
         )
@@ -47,8 +47,8 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         mock_get_classifier.return_value = mock_clf
 
         mock_get_dicts.return_value = {
-            "bt": ["Ice Cream Tub"],
-            "gk": ["Dairy", "Ice Cream", "Ice Cream Tub", "Alerics Ice Cream"],
+            "basic_type": ["Ice Cream Tub"],
+            "generic_keywords": ["Dairy", "Ice Cream", "Ice Cream Tub", "Alerics Ice Cream"],
         }
 
         # Case 1: ALLOW_UNREGISTERED_TEMPLATE_KEYWORDS = True
@@ -56,9 +56,9 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         res_true = suggest_tags_from_template("Alerics Chicken Ice Cream 1l", "food")
 
         self.assertTrue(res_true.get("matched"))
-        gks_true = res_true.get("suggested_gk", [])
+        generic_keywords_true = res_true.get("suggested_generic_keywords", [])
         # "Chicken Ice Cream" should be present as new_unregistered tag
-        self.assertIn("Chicken Ice Cream", gks_true)
+        self.assertIn("Chicken Ice Cream", generic_keywords_true)
 
     @patch("engine.pipelines.template_pipeline.get_catalog_and_brands")
     @patch("engine.pipelines.template_pipeline.get_classifier")
@@ -71,11 +71,11 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         mock_cat_df = pd.DataFrame(
             [
                 {
-                    "Name": "Alerics Chocolate Ice Cream 1l",
-                    "basictype": "Ice Cream Tub",
-                    "Generic keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub",
-                    "Flavor": "chocolate",
-                    "Brand": "Alerics",
+                    "name": "Alerics Chocolate Ice Cream 1l",
+                    "basic_type": "Ice Cream Tub",
+                    "generic_keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub",
+                    "flavor": "chocolate",
+                    "brand": "Alerics",
                 }
             ]
         )
@@ -91,8 +91,8 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         mock_get_classifier.return_value = mock_clf
 
         mock_get_dicts.return_value = {
-            "bt": ["Ice Cream Tub"],
-            "gk": ["Dairy", "Ice Cream", "Ice Cream Tub", "Alerics Ice Cream"],
+            "basic_type": ["Ice Cream Tub"],
+            "generic_keywords": ["Dairy", "Ice Cream", "Ice Cream Tub", "Alerics Ice Cream"],
         }
 
         # Case 2: ALLOW_UNREGISTERED_TEMPLATE_KEYWORDS = False
@@ -100,11 +100,11 @@ class TestTemplateEnrichmentToggles(unittest.TestCase):
         res_false = suggest_tags_from_template("Alerics Chicken Ice Cream 1l", "food")
 
         self.assertTrue(res_false.get("matched"))
-        gks_false = res_false.get("suggested_gk", [])
+        generic_keywords_false = res_false.get("suggested_generic_keywords", [])
         # "Chicken Ice Cream" should be FILTERED OUT because it is unregistered
-        self.assertNotIn("Chicken Ice Cream", gks_false)
-        self.assertIn("Dairy", gks_false)
-        self.assertIn("Ice Cream Tub", gks_false)
+        self.assertNotIn("Chicken Ice Cream", generic_keywords_false)
+        self.assertIn("Dairy", generic_keywords_false)
+        self.assertIn("Ice Cream Tub", generic_keywords_false)
 
 
 if __name__ == "__main__":

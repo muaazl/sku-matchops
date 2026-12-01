@@ -52,10 +52,10 @@ def onnx_batch_32(monkeypatch):
 
 
 @pytest.mark.parametrize("n", SIZES)
-def test_arcface_bt_inference_is_micro_batched_and_ordered(onnx_batch_32, n):
+def test_arcface_basic_type_inference_is_micro_batched_and_ordered(onnx_batch_32, n):
     n_classes = 128
     clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
-    clf.bt_model = "arcface"
+    clf.basic_type_model = "arcface"
     clf._arcface_input_name = "x"
     clf._arcface_classes = [f"class_{i}" for i in range(n_classes)]
     clf._arcface_price_scaler = None
@@ -72,7 +72,7 @@ def test_arcface_bt_inference_is_micro_batched_and_ordered(onnx_batch_32, n):
     vecs = np.zeros((n, 4), dtype=np.float32)
     vecs[:, 0] = np.arange(n)
 
-    preds = clf.batch_predict_bt(vecs, prices=[0.0] * n)
+    preds = clf.batch_predict_basic_type(vecs, prices=[0.0] * n)
 
     assert [p[0] for p in preds] == [f"class_{i}" for i in range(n)]
     assert clf._arcface_session.batch_sizes == _expected_batches(n, 32)
@@ -134,12 +134,12 @@ def test_classifier_embed_cache_keeps_one_file_per_input_set(tmp_path):
         encode=lambda texts: calls.append(list(texts)) or {"dense": np.ones((len(texts), 2))}
     )
 
-    clf._embed_cached(["a", "b"], "food_bt")
-    clf._embed_cached(["c"], "food_bt")  # e.g. the test DB's dictionaries
-    clf._embed_cached(["a", "b"], "food_bt")  # the app's set must still be cached
+    clf._embed_cached(["a", "b"], "food_basic_type")
+    clf._embed_cached(["c"], "food_basic_type")  # e.g. the test DB's dictionaries
+    clf._embed_cached(["a", "b"], "food_basic_type")  # the app's set must still be cached
 
     assert calls == [["a", "b"], ["c"]]
-    assert len(list(tmp_path.glob("food_bt_*.pkl"))) == 2
+    assert len(list(tmp_path.glob("food_basic_type_*.pkl"))) == 2
 
 
 def test_onnx_batch_size_is_env_configurable():
@@ -424,7 +424,7 @@ def test_pinned_snapshot_prevents_mid_job_rule_drift(rule_db, monkeypatch):
         )
         conn.execute(
             text(
-                "INSERT INTO actions (rule_id, action_type, value) VALUES (:r, 'add_gk', 'OldTag')"
+                "INSERT INTO actions (rule_id, action_type, value) VALUES (:r, 'add_generic_keyword', 'OldTag')"
             ),
             {"r": rule_db.rule_id},
         )
@@ -432,7 +432,9 @@ def test_pinned_snapshot_prevents_mid_job_rule_drift(rule_db, monkeypatch):
 
     def run_chunk(n):
         return [
-            run_rules_engine({"domain": "market", "sku_name": f"Anchor {i}", "gk": []})["gk"]
+            run_rules_engine(
+                {"domain": "market", "sku_name": f"Anchor {i}", "generic_keywords": []}
+            )["generic_keywords"]
             for i in range(n)
         ]
 
@@ -586,8 +588,8 @@ def flavors(monkeypatch):
 
 RECORD = {
     "sku_name": "Anchor Butter 200g",
-    "bt": "Butter",
-    "gk": ["Dairy", "Spread"],
+    "basic_type": "Butter",
+    "generic_keywords": ["Dairy", "Spread"],
     "category": "Dairy & Eggs",
     "region": "Western",
     "price": 850.0,
@@ -599,10 +601,10 @@ RECORD = {
     [
         (_c("sku_contains", "BUTTER"), True),
         (_c("sku_contains", "cheese"), False),
-        (_c("bt_is", "butter"), True),
-        (_c("bt_is", "butt"), False),  # exact match, not substring
-        (_c("gk_contains", "dairy"), True),
-        (_c("gk_contains", "dai"), False),  # list membership, not substring
+        (_c("basic_type_is", "butter"), True),
+        (_c("basic_type_is", "butt"), False),  # exact match, not substring
+        (_c("generic_keywords_contains", "dairy"), True),
+        (_c("generic_keywords_contains", "dai"), False),  # list membership, not substring
         (_c("category_contains", "eggs"), True),
         (_c("region_is", "western"), True),
         (_c("region_is", "west"), False),
@@ -634,15 +636,24 @@ def test_no_conditions_always_fires():
 
 
 def test_same_type_in_group_is_or_different_types_are_and():
-    rule = _rule([_c("bt_is", "cheese"), _c("bt_is", "butter"), _c("sku_contains", "anchor")])
+    rule = _rule(
+        [
+            _c("basic_type_is", "cheese"),
+            _c("basic_type_is", "butter"),
+            _c("sku_contains", "anchor"),
+        ]
+    )
     assert evaluate_conditions(rule, RECORD) is True
-    rule = _rule([_c("bt_is", "butter"), _c("sku_contains", "cheese")])
+    rule = _rule([_c("basic_type_is", "butter"), _c("sku_contains", "cheese")])
     assert evaluate_conditions(rule, RECORD) is False
 
 
 @pytest.mark.parametrize("logic, expected", [("AND", False), ("OR", True), ("or", True)])
 def test_condition_logic_across_groups(logic, expected):
-    rule = _rule([_c("bt_is", "butter", group=1), _c("bt_is", "cheese", group=2)], logic=logic)
+    rule = _rule(
+        [_c("basic_type_is", "butter", group=1), _c("basic_type_is", "cheese", group=2)],
+        logic=logic,
+    )
     assert evaluate_conditions(rule, RECORD) is expected
 
 
@@ -650,16 +661,28 @@ def test_condition_logic_across_groups(logic, expected):
     "record",
     [
         {},  # empty record
-        {"sku_name": None, "bt": None, "gk": [], "category": None, "region": None, "price": None},
-        {"sku_name": 12345, "bt": 7, "gk": [None, 3], "price": "not-a-number"},
+        {
+            "sku_name": None,
+            "basic_type": None,
+            "generic_keywords": [],
+            "category": None,
+            "region": None,
+            "price": None,
+        },
+        {
+            "sku_name": 12345,
+            "basic_type": 7,
+            "generic_keywords": [None, 3],
+            "price": "not-a-number",
+        },
     ],
 )
 def test_malformed_records_never_raise(record):
     rule = _rule(
         [
             _c("sku_contains", "x", group=1),
-            _c("bt_is", "x", group=2),
-            _c("gk_contains", "x", group=3),
+            _c("basic_type_is", "x", group=2),
+            _c("generic_keywords_contains", "x", group=3),
             _c("category_contains", "x", group=4),
             _c("region_is", "x", group=5),
             _c("price_below", "10", group=6),
@@ -710,29 +733,29 @@ def _op(ctype, value, operator="AND", negate=False):
 def test_per_condition_operators_and_precedence():
     from backend.services.rule_evaluation_service import evaluate_rule_conditions
 
-    # (bt_is="Cheese" AND sku_contains="anchor") OR region_is="Western" -> False OR True -> True
+    # (basic_type_is="Cheese" AND sku_contains="anchor") OR region_is="Western" -> False OR True -> True
     conds = [
-        _op("bt_is", "cheese", operator="AND"),
+        _op("basic_type_is", "cheese", operator="AND"),
         _op("sku_contains", "anchor", operator="AND"),
         _op("region_is", "western", operator="OR"),
     ]
     assert evaluate_conditions(_rule(conds), RECORD) is True
     assert evaluate_rule_conditions({"conditions": conds}, RECORD) is True
 
-    # (sku_contains="anchor" AND bt_is="Butter") OR (sku_contains="milk" AND region_is="Central") -> True
+    # (sku_contains="anchor" AND basic_type_is="Butter") OR (sku_contains="milk" AND region_is="Central") -> True
     conds2 = [
         _op("sku_contains", "anchor", operator="AND"),
-        _op("bt_is", "butter", operator="AND"),
+        _op("basic_type_is", "butter", operator="AND"),
         _op("sku_contains", "milk", operator="OR"),
         _op("region_is", "central", operator="AND"),
     ]
     assert evaluate_conditions(_rule(conds2), RECORD) is True
     assert evaluate_rule_conditions({"conditions": conds2}, RECORD) is True
 
-    # (sku_contains="anchor" AND bt_is="Cheese") OR (sku_contains="anchor" AND NOT region_is="Western") -> False
+    # (sku_contains="anchor" AND basic_type_is="Cheese") OR (sku_contains="anchor" AND NOT region_is="Western") -> False
     conds3 = [
         _op("sku_contains", "anchor", operator="AND"),
-        _op("bt_is", "cheese", operator="AND"),
+        _op("basic_type_is", "cheese", operator="AND"),
         _op("sku_contains", "anchor", operator="OR"),
         _op("region_is", "western", operator="AND", negate=True),
     ]
@@ -744,14 +767,14 @@ def test_per_condition_operators_and_precedence():
         {
             "condition_group": 1,
             "operator": "AND",
-            "condition_type": "bt_is",
+            "condition_type": "basic_type_is",
             "value": "cheese",
             "negate": 0,
         },
         {
             "condition_group": 2,
             "operator": "AND",
-            "condition_type": "bt_is",
+            "condition_type": "basic_type_is",
             "value": "butter",
             "negate": 0,
         },

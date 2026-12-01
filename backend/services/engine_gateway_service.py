@@ -36,9 +36,9 @@ class EngineGatewayProtocol(Protocol):
         self,
         sku_name: str,
         domain: str = "market",
-        current_bt: str = "",
-        exclude_bt: str = "",
-        exclude_gk: str = "",
+        current_basic_type: str = "",
+        exclude_basic_type: str = "",
+        exclude_generic_keywords: str = "",
     ) -> dict[str, Any]: ...
     def run_sku_audit(
         self,
@@ -53,8 +53,8 @@ class EngineGatewayProtocol(Protocol):
         self,
         sku_name: str,
         domain: str,
-        bt: str,
-        gk: str,
+        basic_type: str,
+        generic_keywords: str,
         region: str = "",
         category: str = "",
         price: float = 0.0,
@@ -176,16 +176,16 @@ def run_single(
 def suggest_tags(
     sku_name: str,
     domain: str = "market",
-    current_bt: str = "",
-    exclude_bt: str = "",
-    exclude_gk: str = "",
+    current_basic_type: str = "",
+    exclude_basic_type: str = "",
+    exclude_generic_keywords: str = "",
 ) -> dict[str, Any]:
     return _require_gateway().suggest_tags(
         sku_name=sku_name,
         domain=domain,
-        current_bt=current_bt,
-        exclude_bt=exclude_bt,
-        exclude_gk=exclude_gk,
+        current_basic_type=current_basic_type,
+        exclude_basic_type=exclude_basic_type,
+        exclude_generic_keywords=exclude_generic_keywords,
     )
 
 
@@ -210,8 +210,8 @@ def run_sku_audit(
 def rerun_rules_via_engine(
     sku_name: str,
     domain: str,
-    bt: str,
-    gk: str,
+    basic_type: str,
+    generic_keywords: str,
     region: str = "",
     category: str = "",
     price: float = 0.0,
@@ -223,8 +223,8 @@ def rerun_rules_via_engine(
     return _require_gateway().rerun_rules_via_engine(
         sku_name=sku_name,
         domain=domain,
-        bt=bt,
-        gk=gk,
+        basic_type=basic_type,
+        generic_keywords=generic_keywords,
         region=region,
         category=category,
         price=price,

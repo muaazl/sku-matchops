@@ -41,7 +41,7 @@ def seeded_data(pg):
             text(
                 """
                 INSERT INTO processed_skus
-                    (id, batch_id, sku_index, rule_version, sku_name, domain, bt, gk_json, category, confidence, match_source, matched_catalog_name)
+                    (id, batch_id, sku_index, rule_version, sku_name, domain, basic_type, generic_keywords, category, confidence, match_source, matched_catalog_name)
                 VALUES
                     ('ps_1', 'job_1', 0, 'v1', 'Anchor Butter 200g', 'market', 'Butter', '["Dairy", "Butter"]', 'Dairy', 0.94, 'Matcher', 'Anchor Butter 200g'),
                     ('ps_2', 'job_1', 1, 'v1', 'Sunlight Soap 100g', 'market', 'Soap', '["Cleaning"]', 'Household', 0.72, 'Classifier', ''),
@@ -53,11 +53,11 @@ def seeded_data(pg):
             text(
                 """
                 INSERT INTO catalog_items
-                    (domain, name, brand, basictype, generic_keywords, category, price, clean_text, row_hash)
+                    (domain, db_uid, name, brand, basic_type, generic_keywords, category, seller_category, price, clean_text, row_hash)
                 VALUES
-                    ('market', 'Anchor Butter 200g', 'Anchor', 'Butter', 'Dairy, Butter', 'Dairy', 850.0, 'anchor butter 200g', 'h1'),
-                    ('market', 'Anchor Milk Powder 400g', 'Anchor', 'Milk Powder', 'Dairy, Milk', 'Dairy', 1100.0, 'anchor milk powder 400g', 'h2'),
-                    ('market', 'Sunlight Soap 100g', 'Sunlight', 'Soap', 'Cleaning, Bath', 'Personal Care', 180.0, 'sunlight soap 100g', 'h3')
+                    ('market', 'anchor_butter_200g#occ_1', 'Anchor Butter 200g', 'Anchor', 'Butter', 'Dairy, Butter', 'Dairy', 'DAIRY', 850.0, 'anchor butter 200g', 'h1'),
+                    ('market', 'anchor_milk_powder_400g#occ_1', 'Anchor Milk Powder 400g', 'Anchor', 'Milk Powder', 'Dairy, Milk', 'Dairy', 'DAIRY', 1100.0, 'anchor milk powder 400g', 'h2'),
+                    ('market', 'sunlight_soap_100g#occ_1', 'Sunlight Soap 100g', 'Sunlight', 'Soap', 'Cleaning, Bath', 'Personal Care', 'HOUSEHOLD', 180.0, 'sunlight soap 100g', 'h3')
                 """
             )
         )
@@ -98,7 +98,7 @@ def test_rules_crud_lifecycle():
         "conditions": [
             {"condition_group": 1, "condition_type": "sku_contains", "value": "pepsi", "negate": 0}
         ],
-        "actions": [{"action_type": "set_bt", "value": "Soft Drink"}],
+        "actions": [{"action_type": "set_basic_type", "value": "Soft Drink"}],
     }
 
     with patch("backend.services.rule_service.sync_rules_everywhere"):
@@ -120,11 +120,11 @@ def test_rules_crud_lifecycle():
 
             test_resp = client.post(
                 f"/rules/{rule_id}/test",
-                json={"sample_record": {"sku_name": "Pepsi Max 330ml Can", "bt": "Beverage"}},
+                json={"sample_record": {"sku_name": "Pepsi Max 330ml Can", "basic_type": "Beverage"}},
             )
             assert test_resp.status_code == 200
             assert test_resp.json()["fires"] is True
-            assert test_resp.json()["sample_record_after"]["bt"] == "Soft Drink"
+            assert test_resp.json()["sample_record_after"]["basic_type"] == "Soft Drink"
         finally:
             del_resp = client.delete(f"/rules/{rule_id}")
             assert del_resp.status_code == 200
@@ -149,14 +149,14 @@ def test_rules_test_draft_endpoint():
                     "negate": 0,
                 }
             ],
-            "actions": [{"action_type": "set_bt", "value": "Kottu"}],
+            "actions": [{"action_type": "set_basic_type", "value": "Kottu"}],
         },
-        "sample_record": {"sku_name": "Chicken Cheese Kottu", "bt": "Unknown"},
+        "sample_record": {"sku_name": "Chicken Cheese Kottu", "basic_type": "Unknown"},
     }
     resp = client.post("/rules/test-draft", json=draft_payload)
     assert resp.status_code == 200
     assert resp.json()["fires"] is True
-    assert resp.json()["sample_record_after"]["bt"] == "Kottu"
+    assert resp.json()["sample_record_after"]["basic_type"] == "Kottu"
 
 
 def test_jobs_list_filters_stats_and_retry(seeded_data):
@@ -203,9 +203,19 @@ def test_history_filters_pagination_and_export(seeded_data):
     assert res_market.headers["X-Total-Count"] == "1"
     assert [r["sku_name"] for r in res_market.json()] == ["Anchor Butter 200g"]
 
-    res_search = client.get("/processed-skus", params={"sku_name": "sunlight", "bt": "Soap"})
+    res_search = client.get(
+        "/processed-skus", params={"sku_name": "sunlight", "basic_type": "Soap"}
+    )
     assert res_search.status_code == 200
     assert [r["id"] for r in res_search.json()] == ["ps_2"]
+
+    res_bt = client.get("/processed-skus", params={"basic_type": "  Butter  "})
+    assert res_bt.status_code == 200
+    assert [r["id"] for r in res_bt.json()] == ["ps_1"]
+
+    res_gk = client.get("/processed-skus", params={"generic_keywords": "Street Food"})
+    assert res_gk.status_code == 200
+    assert [r["id"] for r in res_gk.json()] == ["ps_3"]
 
     export_resp = client.get("/processed-skus/export", params={"ids": "ps_1", "format": "csv"})
     assert export_resp.status_code == 200
@@ -259,8 +269,8 @@ def test_interactive_suggest_audit_and_rerun_rules():
     with patch(
         "backend.services.engine_gateway_service.rerun_rules_via_engine",
         return_value={
-            "suggested_bt": "Soft Drink",
-            "suggested_gk": "Beverage",
+            "suggested_basic_type": "Soft Drink",
+            "suggested_generic_keywords": "Beverage",
             "suggested_region": "",
             "rules_applied": "[]",
         },
@@ -270,13 +280,13 @@ def test_interactive_suggest_audit_and_rerun_rules():
             json={
                 "sku_name": "Coca Cola 500ml",
                 "domain": "market",
-                "bt": "Drink",
-                "gk": "beverage, soda",
+                "basic_type": "Drink",
+                "generic_keywords": "beverage, soda",
                 "price": 250.0,
             },
         )
     assert rerun_resp.status_code == 200
-    assert rerun_resp.json()["suggested_bt"] == "Soft Drink"
+    assert rerun_resp.json()["suggested_basic_type"] == "Soft Drink"
     assert isinstance(rerun_resp.json()["rules_applied"], str)
 
     with patch(
@@ -284,8 +294,8 @@ def test_interactive_suggest_audit_and_rerun_rules():
         return_value={
             "status": "success",
             "sku_name": "Chicken Noodles",
-            "suggested_bt": "Noodles",
-            "suggested_gk": "Noodles",
+            "suggested_basic_type": "Noodles",
+            "suggested_generic_keywords": "Noodles",
             "suggested_region": "Asian",
             "template_used": "chicken_noodles",
             "is_match": True,
@@ -296,7 +306,7 @@ def test_interactive_suggest_audit_and_rerun_rules():
             json={"sku_name": "Chicken Noodles", "domain": "food"},
         )
     assert suggest_resp.status_code == 200
-    assert suggest_resp.json()["suggested_bt"] == "Noodles"
+    assert suggest_resp.json()["suggested_basic_type"] == "Noodles"
     assert suggest_resp.json()["is_match"] is True
 
     with patch(
@@ -351,11 +361,11 @@ def test_catalog_search_filters_sorting_and_summary(seeded_data):
 
 
 def test_catalog_dictionary_datasets(pg):
-    """Verify /catalog queries for gk, bt, category (incl. food region mapping), brands, and bt_gk_map."""
+    """Verify /catalog queries for generic_keywords, basic_type, category (incl. food region mapping), brands, and basic_type_generic_keywords_map."""
     with pg.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE classifier_dictionaries, brand_flavors, bt_gk_map RESTART IDENTITY CASCADE"
+                "TRUNCATE classifier_dictionaries, brand_flavors, basic_type_generic_keywords_map RESTART IDENTITY CASCADE"
             )
         )
         conn.execute(
@@ -363,8 +373,8 @@ def test_catalog_dictionary_datasets(pg):
                 """
                 INSERT INTO classifier_dictionaries (domain, tag_type, tag, catalog_count)
                 VALUES
-                    ('market', 'gk', 'Dairy & Chilled', 42),
-                    ('market', 'bt', 'Butter & Spreads', 19),
+                    ('market', 'generic_keywords', 'Dairy & Chilled', 42),
+                    ('market', 'basic_type', 'Butter & Spreads', 19),
                     ('market', 'category', 'Fresh Groceries', 25),
                     ('food', 'region', 'Sri Lankan', 30)
                 """
@@ -383,7 +393,7 @@ def test_catalog_dictionary_datasets(pg):
         conn.execute(
             text(
                 """
-                INSERT INTO bt_gk_map (domain, basictype, generic_keywords, gk_count, catalog_count)
+                INSERT INTO basic_type_generic_keywords_map (domain, basic_type, generic_keywords, generic_keywords_count, catalog_count)
                 VALUES ('market', 'Butter', 'Dairy, Spreads', 2, 19)
                 """
             )
@@ -391,13 +401,13 @@ def test_catalog_dictionary_datasets(pg):
 
     try:
         for ds, dom, q, expected_field, expected_val in (
-            ("gk", "market", "Dairy", "name", "Dairy & Chilled"),
-            ("bt", "market", "Butter", "name", "Butter & Spreads"),
+            ("generic_keywords", "market", "Dairy", "name", "Dairy & Chilled"),
+            ("basic_type", "market", "Butter", "name", "Butter & Spreads"),
             ("category", "market", "Fresh", "name", "Fresh Groceries"),
             ("category", "food", "Sri", "name", "Sri Lankan"),
             ("brands", "market", "Anchor", "name", "Anchor"),
             ("brands", "food", "Chicken", "name", "Chicken"),
-            ("bt_gk_map", "market", "Butter", "bt", "Butter"),
+            ("basic_type_generic_keywords_map", "market", "Butter", "basic_type", "Butter"),
         ):
             r = client.get("/catalog", params={"dataset": ds, "domain": dom, "query": q})
             assert r.status_code == 200, f"Failed for dataset={ds}, domain={dom}"
@@ -408,7 +418,7 @@ def test_catalog_dictionary_datasets(pg):
         with pg.begin() as conn:
             conn.execute(
                 text(
-                    "TRUNCATE classifier_dictionaries, brand_flavors, bt_gk_map RESTART IDENTITY CASCADE"
+                    "TRUNCATE classifier_dictionaries, brand_flavors, basic_type_generic_keywords_map RESTART IDENTITY CASCADE"
                 )
             )
 

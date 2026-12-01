@@ -231,7 +231,9 @@ class QdrantCollectionStore:
 
     def create_payload_indexes(self, collection_name: str) -> None:
         """Creates keyword payload indexes for fields used in filtered vector queries."""
-        index_fields = ("dict_type", "tag") if collection_name.endswith("_tags") else ("basictype",)
+        index_fields = (
+            ("dict_type", "tag") if collection_name.endswith("_tags") else ("basic_type",)
+        )
         for field_name in index_fields:
             try:
                 self._retry(

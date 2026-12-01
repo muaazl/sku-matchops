@@ -14,6 +14,7 @@ import requests
 
 from backend.core import config
 from backend.core.constants import (
+    BRANDS_COL_MAP,
     CACHE_SALT,
     CATALOG_COL_MAP_FOOD,
     CATALOG_COL_MAP_MARKET,
@@ -31,6 +32,7 @@ from backend.core.helpers import (
     extract_normalized_weight,
     normalize_sku_text,
     replace_nan_with_none,
+    slugify_uid_base,
     standardize_sku_units,
     strip_weight_tokens,
 )
@@ -137,42 +139,60 @@ def sync_catalog_to_database(
     catalog_pl = pl.read_csv(catalog_text.encode("utf-8"), ignore_errors=True)
     catalog_pl = catalog_pl.select([c for c in catalog_pl.columns if not c.startswith("Unnamed")])
     col_map = CATALOG_COL_MAP_FOOD if domain == DOMAIN_FOOD else CATALOG_COL_MAP_MARKET
-    catalog_pl = catalog_pl.rename({k: v for k, v in col_map.items() if k in catalog_pl.columns})
+    catalog_pl = catalog_pl.rename(
+        {
+            k: v
+            for k, v in col_map.items()
+            if k in catalog_pl.columns and v not in catalog_pl.columns
+        }
+    )
+    drop_cols = [
+        c for c in ("Merchant", "merchant", "entities", "entities_json") if c in catalog_pl.columns
+    ]
+    if drop_cols:
+        catalog_pl = catalog_pl.drop(drop_cols)
 
-    if "Name" in catalog_pl.columns:
+    if "name" in catalog_pl.columns:
         catalog_pl = catalog_pl.filter(
-            (pl.col("Name").is_not_null())
-            & (pl.col("Name").str.strip_chars() != "")
-            & (pl.col("Name").str.to_lowercase() != "nan")
-            & (pl.col("Name").str.to_lowercase() != "none")
+            (pl.col("name").is_not_null())
+            & (pl.col("name").str.strip_chars() != "")
+            & (pl.col("name").str.to_lowercase() != "nan")
+            & (pl.col("name").str.to_lowercase() != "none")
         )
 
     brands_pl = pl.read_csv(brands_text.encode("utf-8"), ignore_errors=True)
     brands_pl = brands_pl.select([c for c in brands_pl.columns if not c.startswith("Unnamed")])
-    brand_col = "Flavor Name" if domain == DOMAIN_FOOD else "Brand Name"
-    if brand_col in brands_pl.columns:
+    brands_pl = brands_pl.rename(
+        {
+            k: v
+            for k, v in BRANDS_COL_MAP.items()
+            if k in brands_pl.columns and v not in brands_pl.columns
+        }
+    )
+    if "name" in brands_pl.columns:
         brands_pl = brands_pl.filter(
-            (pl.col(brand_col).is_not_null())
-            & (pl.col(brand_col).str.strip_chars() != "")
-            & (pl.col(brand_col).str.to_lowercase() != "nan")
-            & (pl.col(brand_col).str.to_lowercase() != "none")
+            (pl.col("name").is_not_null())
+            & (pl.col("name").str.strip_chars() != "")
+            & (pl.col("name").str.to_lowercase() != "nan")
+            & (pl.col("name").str.to_lowercase() != "none")
         )
 
     old_cat_rows, old_brand_rows = catalog_repository.fetch_catalog_and_brand_hashes(domain)
 
     old_uids_map: dict[str, tuple[int, str]] = {}
     name_counts_old: dict[str, int] = {}
-    for row_id, name, row_hash in old_cat_rows:
-        raw_name = str(name).strip().lower()
-        name_counts_old[raw_name] = name_counts_old.get(raw_name, 0) + 1
-        old_uids_map[f"{raw_name}#occ_{name_counts_old[raw_name]}"] = (row_id, row_hash)
+    for row_id, existing_uid, name, row_hash in old_cat_rows:
+        slug = slugify_uid_base(name)
+        name_counts_old[slug] = name_counts_old.get(slug, 0) + 1
+        uid_key = existing_uid or f"{slug}#occ_{name_counts_old[slug]}"
+        old_uids_map[uid_key] = (row_id, row_hash)
 
     old_brands_map: dict[str, tuple[int, str]] = {}
     brand_counts_old: dict[str, int] = {}
     for brand_id, name, row_hash in old_brand_rows:
-        raw_name = str(name).strip().lower()
-        brand_counts_old[raw_name] = brand_counts_old.get(raw_name, 0) + 1
-        old_brands_map[f"{raw_name}#occ_{brand_counts_old[raw_name]}"] = (brand_id, row_hash)
+        slug = slugify_uid_base(name)
+        brand_counts_old[slug] = brand_counts_old.get(slug, 0) + 1
+        old_brands_map[f"{slug}#occ_{brand_counts_old[slug]}"] = (brand_id, row_hash)
 
     cat_df_raw = catalog_pl.to_pandas()
     new_uids_seen: set[str] = set()
@@ -182,13 +202,13 @@ def sync_catalog_to_database(
 
     for row in cat_df_raw.to_dict(orient="records"):
         row = replace_nan_with_none(row)
-        raw_name = str(row.get("Name", "")).strip().lower()
-        name_counts_new[raw_name] = name_counts_new.get(raw_name, 0) + 1
-        uid = f"{raw_name}#occ_{name_counts_new[raw_name]}"
+        slug = slugify_uid_base(row.get("name"))
+        name_counts_new[slug] = name_counts_new.get(slug, 0) + 1
+        uid = f"{slug}#occ_{name_counts_new[slug]}"
         new_uids_seen.add(uid)
 
         row_hash = calculate_row_hash(row, domain=domain)
-        name_val = str(row.get("Name", "") or "")
+        name_val = str(row.get("name", "") or "")
         clean_text = normalize_sku_text(standardize_sku_units(name_val))
         clean_no_weights = strip_weight_tokens(clean_text)
         w_extracted = extract_normalized_weight(clean_text)
@@ -204,15 +224,17 @@ def sync_catalog_to_database(
         token_count = len(clean_text.split())
 
         values = {
-            "name": row.get("Name"),
-            "brand": row.get("Brand") if domain == DOMAIN_MARKET else None,
-            "flavor": row.get("Flavor") if domain == DOMAIN_FOOD else None,
-            "basictype": row.get("basictype"),
-            "generic_keywords": row.get("Generic keywords"),
-            "price": clean_price(row.get("Price")),
+            "db_uid": uid,
+            "name": row.get("name"),
+            "description": row.get("description") or "",
+            "seller_category": row.get("seller_category") or "",
+            "price": clean_price(row.get("price")),
+            "basic_type": row.get("basic_type"),
+            "generic_keywords": row.get("generic_keywords"),
             "category": row.get("category") if domain == DOMAIN_MARKET else None,
             "region": row.get("region") if domain == DOMAIN_FOOD else None,
-            "description": row.get("Description"),
+            "brand": row.get("brand") if domain == DOMAIN_MARKET else None,
+            "flavor": row.get("flavor") if domain == DOMAIN_FOOD else None,
             "clean_text": clean_text,
             "clean_no_weights": clean_no_weights,
             "weight_val": json.dumps(weight_val_num) if weight_val_num is not None else None,
@@ -236,22 +258,22 @@ def sync_catalog_to_database(
 
     for row in brands_df_raw.to_dict(orient="records"):
         row = replace_nan_with_none(row)
-        name_val = row.get("Flavor Name") if domain == DOMAIN_FOOD else row.get("Brand Name")
-        raw_name = str(name_val).strip().lower()
-        brand_counts_new[raw_name] = brand_counts_new.get(raw_name, 0) + 1
-        uid = f"{raw_name}#occ_{brand_counts_new[raw_name]}"
+        name_val = row.get("name")
+        slug = slugify_uid_base(name_val)
+        brand_counts_new[slug] = brand_counts_new.get(slug, 0) + 1
+        uid = f"{slug}#occ_{brand_counts_new[slug]}"
         new_brands_seen.add(uid)
 
-        row_str = str(name_val) + str(row.get("Aliases", "")) + CACHE_SALT
+        row_str = str(name_val) + str(row.get("aliases", "")) + CACHE_SALT
         row_hash = hashlib.sha256(row_str.encode("utf-8")).hexdigest()
 
         values = {
             "name": name_val,
-            "aliases": row.get("Aliases"),
-            "is_weak": coerce_int_flag(row.get("Is_Weak")),
-            "is_meat": coerce_int_flag(row.get("Is_Meat")),
-            "is_vegetable": coerce_int_flag(row.get("Is_Vegetable")),
-            "is_seafood": coerce_int_flag(row.get("Is_Seafood")),
+            "aliases": row.get("aliases"),
+            "is_weak": coerce_int_flag(row.get("is_weak")),
+            "is_meat": coerce_int_flag(row.get("is_meat")),
+            "is_vegetable": coerce_int_flag(row.get("is_vegetable")),
+            "is_seafood": coerce_int_flag(row.get("is_seafood")),
             "row_hash": row_hash,
         }
         if uid not in old_brands_map:
@@ -283,29 +305,6 @@ def query_catalog_from_database(domain: str) -> tuple[pd.DataFrame, pd.DataFrame
     """Queries `catalog_items` and `brand_flavors` and restores normalized DataFrames."""
     cat_df, brands_df = catalog_repository.fetch_catalog_and_brand_rows(domain)
 
-    entities_list = []
-    for _, val in cat_df["entities_json"].items() if "entities_json" in cat_df.columns else []:
-        if pd.isna(val) or not val:
-            entities_list.append(None)
-        else:
-            try:
-                parsed = json.loads(val)
-                if isinstance(parsed, list):
-                    entities_list.append(
-                        [
-                            {k: set(v) if isinstance(v, list) else v for k, v in item.items()}
-                            if isinstance(item, dict)
-                            else item
-                            for item in parsed
-                        ]
-                    )
-                else:
-                    entities_list.append(parsed)
-            except Exception:
-                entities_list.append(None)
-    if entities_list:
-        cat_df["entities"] = entities_list
-
     weight_list = []
     if "weight_val" in cat_df.columns:
         for idx, val in cat_df["weight_val"].items():
@@ -327,33 +326,11 @@ def query_catalog_from_database(domain: str) -> tuple[pd.DataFrame, pd.DataFrame
                 weight_list.append(tuple(parsed) if isinstance(parsed, list) else parsed)
         cat_df["weight_val"] = weight_list
 
-    cat_df = cat_df.rename(
-        columns={
-            "generic_keywords": "Generic keywords",
-            "name": "Name",
-            "price": "Price",
-            "description": "Description",
-        }
-    )
-    if domain == DOMAIN_MARKET:
-        cat_df = cat_df.rename(columns={"brand": "Brand"})
-    else:
-        cat_df = cat_df.rename(columns={"flavor": "Flavor"})
+    if "db_uid" not in cat_df.columns or cat_df["db_uid"].isna().any():
+        _, uids = build_occurrence_uids(cat_df, name_col="name")
+        cat_df["db_uid"] = uids
 
-    _, uids = build_occurrence_uids(cat_df, name_col="Name")
-    cat_df["db_uid"] = uids
-
-    brands_df = brands_df.rename(
-        columns={
-            "name": "Flavor Name" if domain == DOMAIN_FOOD else "Brand Name",
-            "aliases": "Aliases",
-            "is_weak": "Is_Weak",
-            "is_meat": "Is_Meat",
-            "is_vegetable": "Is_Vegetable",
-            "is_seafood": "Is_Seafood",
-        }
-    )
-    for col in ("Is_Weak", "Is_Meat", "Is_Vegetable", "Is_Seafood"):
+    for col in ("is_weak", "is_meat", "is_vegetable", "is_seafood"):
         if col in brands_df.columns:
             brands_df[col] = brands_df[col].astype(bool)
 
@@ -364,7 +341,7 @@ def sync_classifier_dictionaries_to_database(
     sheet_id: str | None = None,
     domain: str = DOMAIN_MARKET,
 ) -> dict[str, list[str]]:
-    """Loads GK/BT/Region-Category taxonomy sheets and replaces PostgreSQL dictionaries."""
+    """Loads generic keywords / basic type / region-category taxonomy sheets and replaces PostgreSQL dictionaries."""
     if not sheet_id:
         sheet_id = config.GOOGLE_SHEET_ID
     dicts: dict[str, list[str]] = {}
@@ -372,8 +349,8 @@ def sync_classifier_dictionaries_to_database(
     third_tag_sheet = "Region" if domain == DOMAIN_FOOD else "Category"
     domain_suffix = "Food" if domain == DOMAIN_FOOD else "Market"
     sheets_to_load = {
-        "gk": f"{domain_suffix}_GK",
-        "bt": f"{domain_suffix}_BT",
+        "generic_keywords": f"{domain_suffix}_GK",
+        "basic_type": f"{domain_suffix}_BT",
         third_tag_key: f"{domain_suffix}_{third_tag_sheet}",
     }
 
@@ -387,61 +364,59 @@ def sync_classifier_dictionaries_to_database(
     return dicts
 
 
-def sync_bt_gk_map_to_database(
+def sync_basic_type_generic_keywords_map_to_database(
     sheet_id: str | None = None,
     domain: str = DOMAIN_MARKET,
     cat_df: pd.DataFrame | None = None,
 ) -> dict[str, list[str]]:
-    """Builds BT->GK mappings from `cat_df` or PostgreSQL and persists them."""
+    """Builds Basic Type -> Generic Keywords mappings from `cat_df` or PostgreSQL and persists them."""
     grouped: dict[str, set[str]] = defaultdict(set)
     if cat_df is not None and not cat_df.empty:
-        col_bt = next(
-            (c for c in cat_df.columns if c.strip().lower() in ("basictype", "basic type")),
-            None,
-        )
-        col_gk = next(
-            (
-                c
-                for c in cat_df.columns
-                if c.strip().lower() in ("generickeywords", "generic keywords", "generic_keywords")
-            ),
-            None,
-        )
-        if col_bt and col_gk:
-            for raw_bt, raw_gk in zip(cat_df[col_bt].tolist(), cat_df[col_gk].tolist()):
-                bt_clean = str(raw_bt or "").strip()
-                gk_str = str(raw_gk or "").strip()
+        if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
+            for raw_basic_type, raw_generic_keywords in zip(
+                cat_df["basic_type"].tolist(), cat_df["generic_keywords"].tolist()
+            ):
+                basic_type_clean = str(raw_basic_type or "").strip()
+                generic_keywords_str = str(raw_generic_keywords or "").strip()
                 if (
-                    not bt_clean
-                    or not gk_str
-                    or bt_clean.lower() in ("nan", "none")
-                    or gk_str.lower() in ("nan", "none")
+                    not basic_type_clean
+                    or not generic_keywords_str
+                    or basic_type_clean.lower() in ("nan", "none")
+                    or generic_keywords_str.lower() in ("nan", "none")
                 ):
                     continue
-                for k in gk_str.split(","):
+                for k in generic_keywords_str.split(","):
                     k_clean = k.strip()
                     if k_clean and k_clean.lower() != "nan":
-                        grouped[bt_clean].add(k_clean)
+                        grouped[basic_type_clean].add(k_clean)
     else:
-        for bt_val, gk_val in catalog_repository.fetch_catalog_tag_source_rows(domain):
-            bt_clean = str(bt_val).strip()
-            if not bt_clean:
+        for basic_type_val, generic_keywords_val in catalog_repository.fetch_catalog_tag_source_rows(
+            domain
+        ):
+            basic_type_clean = str(basic_type_val).strip()
+            if not basic_type_clean:
                 continue
-            for k in str(gk_val).split(","):
+            for k in str(generic_keywords_val).split(","):
                 k_clean = k.strip()
                 if k_clean:
-                    grouped[bt_clean].add(k_clean)
+                    grouped[basic_type_clean].add(k_clean)
 
     result: dict[str, list[str]] = {}
     inserts: list[dict[str, Any]] = []
-    for bt, gks_set in grouped.items():
-        sorted_gks = sorted(gks_set)
-        result[bt] = sorted_gks
-        inserts.append({"domain": domain, "bt": bt, "gks": ", ".join(sorted_gks)})
+    for basic_type_val, keywords_set in grouped.items():
+        sorted_keywords = sorted(keywords_set)
+        result[basic_type_val] = sorted_keywords
+        inserts.append(
+            {
+                "domain": domain,
+                "basic_type": basic_type_val,
+                "generic_keywords": ", ".join(sorted_keywords),
+            }
+        )
 
-    catalog_repository.replace_bt_gk_mappings(domain, inserts)
+    catalog_repository.replace_basic_type_generic_keywords_mappings(domain, inserts)
     logger.info(
-        f"[SYNC] [{domain.upper()}] Imported {len(inserts)} BT-GK map entries into PostgreSQL."
+        f"[SYNC] [{domain.upper()}] Imported {len(inserts)} Basic Type - Generic Keywords map entries into PostgreSQL."
     )
     return result
 
@@ -449,27 +424,26 @@ def sync_bt_gk_map_to_database(
 def compute_and_store_dictionary_counts(domain: str, cat_df: pd.DataFrame | None = None) -> None:
     """Precomputes tag frequencies across catalog items and stores them in PostgreSQL."""
     cat_col = "category" if domain == DOMAIN_MARKET else "region"
-    brand_col = "Brand" if domain == DOMAIN_MARKET else "Flavor"
-    brand_db_col = "brand" if domain == DOMAIN_MARKET else "flavor"
+    brand_col = "brand" if domain == DOMAIN_MARKET else "flavor"
 
-    gk_c: Counter = Counter()
-    bt_c: Counter = Counter()
+    generic_keywords_c: Counter = Counter()
+    basic_type_c: Counter = Counter()
     cat_c: Counter = Counter()
     brand_c: Counter = Counter()
 
     if cat_df is not None and len(cat_df) > 0:
-        if "Generic keywords" in cat_df.columns:
-            for gks in cat_df["Generic keywords"].dropna():
-                for item in str(gks).split(","):
+        if "generic_keywords" in cat_df.columns:
+            for generic_keywords_val in cat_df["generic_keywords"].dropna():
+                for item in str(generic_keywords_val).split(","):
                     t = item.strip().lower()
                     if t:
-                        gk_c[t] += 1
-        if "basictype" in cat_df.columns:
-            for bts in cat_df["basictype"].dropna():
-                for item in str(bts).split(","):
+                        generic_keywords_c[t] += 1
+        if "basic_type" in cat_df.columns:
+            for basic_types_val in cat_df["basic_type"].dropna():
+                for item in str(basic_types_val).split(","):
                     t = item.strip().lower()
                     if t:
-                        bt_c[t] += 1
+                        basic_type_c[t] += 1
         if cat_col in cat_df.columns:
             for cats in cat_df[cat_col].dropna():
                 t = str(cats).strip().lower()
@@ -482,19 +456,19 @@ def compute_and_store_dictionary_counts(domain: str, cat_df: pd.DataFrame | None
                     if t:
                         brand_c[t] += 1
     else:
-        for gks, bts, cats, brs in catalog_repository.fetch_catalog_frequency_source_rows(
-            domain, cat_col, brand_db_col
+        for generic_keywords_val, basic_types_val, cats, brs in (
+            catalog_repository.fetch_catalog_frequency_source_rows(domain, cat_col, brand_col)
         ):
-            if gks:
-                for item in str(gks).split(","):
+            if generic_keywords_val:
+                for item in str(generic_keywords_val).split(","):
                     t = item.strip().lower()
                     if t:
-                        gk_c[t] += 1
-            if bts:
-                for item in str(bts).split(","):
+                        generic_keywords_c[t] += 1
+            if basic_types_val:
+                for item in str(basic_types_val).split(","):
                     t = item.strip().lower()
                     if t:
-                        bt_c[t] += 1
+                        basic_type_c[t] += 1
             if cats:
                 t = str(cats).strip().lower()
                 if t:
@@ -505,7 +479,9 @@ def compute_and_store_dictionary_counts(domain: str, cat_df: pd.DataFrame | None
                     if t:
                         brand_c[t] += 1
 
-    catalog_repository.update_dictionary_catalog_counts(domain, gk_c, bt_c, cat_c, brand_c)
+    catalog_repository.update_dictionary_catalog_counts(
+        domain, generic_keywords_c, basic_type_c, cat_c, brand_c
+    )
     logger.info(
         f"[SYNC] [{domain.upper()}] Precomputed and stored dictionary counts in PostgreSQL."
     )

@@ -4,12 +4,14 @@ import { mapRows, parseCSV, toCsv } from './csvUtils';
 import {
   fmtDuration,
   fmtEta,
-  formatGk,
+  formatGenericKeywords,
   normalizeConfidencePct,
   normalizeMatchSources,
+  orderPayloadKeys,
   parseUtcTimestamp,
 } from './formatters';
 import { buildConditionGroups, generateSampleForRule, normalizeConditions } from './ruleUtils';
+import { buildAuditExportRows, buildSkuAuditMetadataRows } from './skuExportUtils';
 
 describe('csvUtils', () => {
   it('parses quoted CSV rows and maps aliases', () => {
@@ -33,7 +35,7 @@ describe('formatters', () => {
     expect(fmtEta(0)).toBe('done');
     expect(fmtDuration(1.5)).toBe('1m 30s');
     expect(parseUtcTimestamp('2026-01-01 10:00:00')?.toISOString()).toBe('2026-01-01T10:00:00.000Z');
-    expect(formatGk('["Dairy", "Butter"]')).toBe('Dairy, Butter');
+    expect(formatGenericKeywords('["Dairy", "Butter"]')).toBe('Dairy, Butter');
     expect(normalizeConfidencePct(0.854)).toBe(85);
     expect(normalizeConfidencePct(92)).toBe(92);
   });
@@ -78,16 +80,16 @@ describe('ruleUtils', () => {
 });
 
 describe('auditUtils', () => {
-  it('extracts NER entities and transforms audit candidates into vector results', () => {
+  it('extracts brand/flavor entities and transforms audit candidates into vector results', () => {
     expect(
       extractAuditEntities({
-        stage1_nlp: { ner_entities: { brand: ['Anchor'], flavor: [] } },
+        stage1_nlp: { extracted_brands: ['Anchor'], extracted_flavors: [] },
       })
     ).toEqual([{ id: 'brand-0', label: 'brand: Anchor' }]);
 
     expect(
       extractAuditEntities({
-        final_output: { flavor_extraction: '["Chocolate"]', brand_extraction: ['Milo'] },
+        final_output: { extracted_flavors: '["Chocolate"]', extracted_brands: ['Milo'] },
       })
     ).toEqual([
       { id: 'flav-0', label: 'flavor: Chocolate' },
@@ -100,6 +102,60 @@ describe('auditUtils', () => {
       },
     });
     expect(results[0].id).toBe(7);
-    expect(results[0].payload.Name).toBe('Anchor Butter');
+    expect(results[0].payload.name).toBe('Anchor Butter');
+  });
+
+  it('orders Qdrant payload keys deterministically', () => {
+    const unordered = {
+      basic_type: 'Jelly',
+      price: 100,
+      zeta: 1,
+      name: 'Test',
+      db_uid: 'test#occ_1',
+      alpha: 2,
+      seller_category: 'CAT',
+      description: '',
+    };
+    expect(Object.keys(orderPayloadKeys(unordered))).toEqual([
+      'db_uid',
+      'name',
+      'description',
+      'seller_category',
+      'price',
+      'basic_type',
+      'alpha',
+      'zeta',
+    ]);
+  });
+});
+
+describe('skuExportUtils', () => {
+  it('propagates match_score to tag confidences for Matcher rows when tag confidence is missing', () => {
+    const skuRow = {
+      id: 's1',
+      batch_id: 'b1',
+      domain: 'food',
+      sku_name: 'Red Bull 250ml',
+      basic_type: 'Energy Drink',
+      generic_keywords: '["Beverages"]',
+      region: 'Western',
+      match_source: 'Matcher',
+      matched_catalog_name: 'Red Bull 250ml',
+      match_score: 0.94,
+      basic_type_confidence: null,
+      generic_keywords_confidence: 0,
+      region_confidence: null,
+      confidence: 0.94,
+    };
+
+    const exported = buildAuditExportRows([skuRow])[0];
+    expect(exported['Basic Type Confidence']).toBe(0.94);
+    expect(exported['Generic Keywords Confidence']).toBe(0.94);
+    expect(exported['Region Confidence']).toBe(0.94);
+
+    const metadata = Object.fromEntries(buildSkuAuditMetadataRows(skuRow, { isMatcher: true }));
+    expect(metadata['Basic Type Confidence']).toBe('94%');
+    expect(metadata['Generic Keywords Confidence']).toBe('94%');
+    expect(metadata['Region/Cat Confidence']).toBe('94%');
   });
 });

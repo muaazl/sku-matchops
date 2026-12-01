@@ -2,8 +2,8 @@
 Google Colab GPU Classifier & ArcFace Trainer for SKU MatchOps.
 
 Downloads Google Sheets (or reads data/staged_sheets/), computes dense SKU &
-dictionary embeddings on GPU, trains sklearn classifiers (BT / Third-Tag / GK) +
-ColdStartRouter warm centroids, trains the ArcFace BT head on GPU and exports
+dictionary embeddings on GPU, trains sklearn classifiers (Basic Type / Third-Tag / Generic Keywords) +
+ColdStartRouter warm centroids, trains the ArcFace Basic Type head on GPU and exports
 INT8 ONNX, and packages all artifacts into a single zip ready to extract into
 your local project root.
 
@@ -34,8 +34,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 # Prevent TaxonomyClassifier.__init__ from failing fast on missing ArcFace ONNX
 # before ArcFace has been trained in this run.
-os.environ.setdefault("FOOD_BT_MODEL", "logreg")
-os.environ.setdefault("MARKET_BT_MODEL", "logreg")
+os.environ.setdefault("FOOD_BASIC_TYPE_MODEL", "logreg")
+os.environ.setdefault("MARKET_BASIC_TYPE_MODEL", "logreg")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -298,7 +298,7 @@ def _fit_ovr_logreg_gpu(
     C: float = 5.0,
     epochs: int = 140,
     batch_size: int = 2048,
-    desc: str = "GK OneVsRest GPU",
+    desc: str = "Generic Keywords OneVsRest GPU",
 ):
     """Fits OneVsRestClassifier(LogisticRegression(class_weight='balanced')) simultaneously on CUDA GPU."""
     import torch.nn.functional as F
@@ -388,7 +388,7 @@ def _train_domain_sklearn_and_caches(
     gpu_embedder,
     use_gpu_sklearn: bool = True,
 ) -> None:
-    """Builds Feather caches, BT-GK map, tag incremental caches, sklearn classifiers & centroids."""
+    """Builds Feather caches, Basic Type - Generic Keywords map, tag incremental caches, sklearn classifiers & centroids."""
     import json
 
     from engine.core import config
@@ -397,10 +397,10 @@ def _train_domain_sklearn_and_caches(
     from engine.pipelines.indexing_pipeline import CacheManager
     from engine.pipelines.ingestion_pipeline import DataIngestion
     from engine.preprocessing.taxonomy_preprocessor import (
-        augment_bt_gk_map,
-        build_bt_third_tag_map,
+        augment_basic_type_generic_keywords_map,
+        build_basic_type_third_tag_map,
         build_taxonomy_descriptions,
-        build_umbrella_gk_map,
+        build_umbrella_generic_keywords_map,
     )
 
     os.makedirs(config.CACHE_DIR, exist_ok=True)
@@ -423,25 +423,31 @@ def _train_domain_sklearn_and_caches(
 
     cache_manager = CacheManager(ner_stub, gpu_embedder)
 
-    def _build_bt_gk(df):
-        bt_map = augment_bt_gk_map(df, {}, dicts.get("gk", []))
-        umbrella = build_umbrella_gk_map(df)
-        third_tag_map = build_bt_third_tag_map(df, domain)
-        return bt_map, umbrella, third_tag_map
+    def _build_basic_type_generic_keywords(df):
+        basic_type_map = augment_basic_type_generic_keywords_map(
+            df, {}, dicts.get("generic_keywords", [])
+        )
+        umbrella = build_umbrella_generic_keywords_map(df)
+        third_tag_map = build_basic_type_third_tag_map(df, domain)
+        return basic_type_map, umbrella, third_tag_map
 
-    bt_gk_cache = cache_manager.get_or_build_bt_gk_cache(cat_df, domain, _build_bt_gk)
+    basic_type_generic_keywords_cache = cache_manager.get_or_build_basic_type_generic_keywords_cache(
+        cat_df, domain, _build_basic_type_generic_keywords
+    )
     descriptions = build_taxonomy_descriptions(
         domain,
         dicts,
-        bt_gk_cache["bt_gk_map"],
-        bt_gk_cache.get("third_tag_map", {}),
+        basic_type_generic_keywords_cache["basic_type_generic_keywords_map"],
+        basic_type_generic_keywords_cache.get("third_tag_map", {}),
     )
-    descriptions["bt_to_gk_umbrella"] = bt_gk_cache["umbrella"]
+    descriptions["basic_type_to_generic_keywords_umbrella"] = basic_type_generic_keywords_cache[
+        "umbrella"
+    ]
 
     third_tag_key = "region" if domain == config.DOMAIN_FOOD else "category"
     for tag_key, dict_type in (
-        ("gk", "gk"),
-        ("bt", "bt"),
+        ("generic_keywords", "generic_keywords"),
+        ("basic_type", "basic_type"),
         (third_tag_key, third_tag_key),
     ):
         tag_list = dicts.get(tag_key, [])
@@ -449,17 +455,17 @@ def _train_domain_sklearn_and_caches(
             gpu_embedder.embed_dictionary_incremental(domain, dict_type, tag_list)
 
     class ColabTaxonomyClassifier(TaxonomyClassifier):
-        """Uses CUDA GPU solvers for BT, Third-Tag, and GK classifiers when available."""
+        """Uses CUDA GPU solvers for Basic Type, Third-Tag, and Generic Keywords classifiers when available."""
 
         def _fit_classifiers(
             self,
             X,
-            y_bt,
+            y_basic_type,
             y_third_tag,
-            y_gk,
+            y_generic_keywords,
             target_col,
-            old_bt_clf,
-            old_bt_enc,
+            old_basic_type_clf,
+            old_basic_type_enc,
             old_third_tag_clf,
             old_third_tag_enc,
             LogisticRegression,
@@ -468,12 +474,12 @@ def _train_domain_sklearn_and_caches(
             if not (use_gpu_sklearn and torch.cuda.is_available()):
                 return super()._fit_classifiers(
                     X,
-                    y_bt,
+                    y_basic_type,
                     y_third_tag,
-                    y_gk,
+                    y_generic_keywords,
                     target_col,
-                    old_bt_clf,
-                    old_bt_enc,
+                    old_basic_type_clf,
+                    old_basic_type_enc,
                     old_third_tag_clf,
                     old_third_tag_enc,
                     LogisticRegression,
@@ -481,12 +487,16 @@ def _train_domain_sklearn_and_caches(
                 )
 
             logger.info(
-                f"[GPU-TRAIN] [{self.domain.upper()}] Fitting BT ({len(self._bt_enc.classes_)} classes), "
+                f"[GPU-TRAIN] [{self.domain.upper()}] Fitting Basic Type ({len(self._basic_type_enc.classes_)} classes), "
                 f"{target_col.capitalize()} ({len(self._third_tag_enc.classes_)} classes), "
-                f"and GK ({len(self._gk_enc.classes_)} tags) on CUDA GPU..."
+                f"and Generic Keywords ({len(self._generic_keywords_enc.classes_)} tags) on CUDA GPU..."
             )
-            bt_clf = _fit_multiclass_logreg_gpu(
-                X, y_bt, C=5.0, balanced=False, desc=f"[GPU] {self.domain} BT LogReg"
+            basic_type_clf = _fit_multiclass_logreg_gpu(
+                X,
+                y_basic_type,
+                C=5.0,
+                balanced=False,
+                desc=f"[GPU] {self.domain} Basic Type LogReg",
             )
             third_tag_clf = _fit_multiclass_logreg_gpu(
                 X,
@@ -495,8 +505,13 @@ def _train_domain_sklearn_and_caches(
                 balanced=True,
                 desc=f"[GPU] {self.domain} {target_col.capitalize()} LogReg",
             )
-            gk_clf = _fit_ovr_logreg_gpu(X, y_gk, C=5.0, desc=f"[GPU] {self.domain} GK OneVsRest")
-            return bt_clf, third_tag_clf, gk_clf
+            generic_keywords_clf = _fit_ovr_logreg_gpu(
+                X,
+                y_generic_keywords,
+                C=5.0,
+                desc=f"[GPU] {self.domain} Generic Keywords OneVsRest",
+            )
+            return basic_type_clf, third_tag_clf, generic_keywords_clf
 
     clf = ColabTaxonomyClassifier(
         gpu_embedder,
@@ -651,7 +666,7 @@ def main() -> None:
         sync_mod._stage_all_sheets(args.sheet_id, domains=domains)
 
     gpu_embedder = _load_gpu_embedding_engine(batch_size=args.embed_batch_size)
-    # Patch _get_shared_models so train_bt_arcface reuses GPU embeddings too
+    # Patch _get_shared_models so train_basic_type_arcface reuses GPU embeddings too
     resource_loader._get_shared_models = lambda: (gpu_embedder, None)
 
     for domain in domains:
@@ -665,7 +680,7 @@ def main() -> None:
             )
 
         if not args.skip_arcface:
-            sync_mod.train_bt_arcface(
+            sync_mod.train_basic_type_arcface(
                 domain=domain,
                 epochs=args.epochs,
                 batch_size=args.arcface_batch_size,

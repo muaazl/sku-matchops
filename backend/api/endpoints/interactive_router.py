@@ -54,8 +54,8 @@ def rerun_sku_rules(request: RerunRulesRequest) -> dict[str, Any]:
         rule_service.rerun_rules,
         sku_name=request.sku_name,
         domain=request.domain,
-        bt=request.bt,
-        gk=request.gk,
+        basic_type=request.basic_type,
+        generic_keywords=request.generic_keywords,
         region=request.region or "",
         category=request.category or "",
         price=float(request.price or 0.0),
@@ -73,9 +73,9 @@ def suggest_sku_tags(request: SuggestRequest) -> dict[str, Any]:
         sku_matching_service.suggest_sku_tags,
         sku_name=request.sku_name,
         domain=request.domain,
-        current_bt=request.current_bt or "",
-        exclude_bt=request.exclude_bt or "",
-        exclude_gk=request.exclude_gk or "",
+        current_basic_type=request.current_basic_type or "",
+        exclude_basic_type=request.exclude_basic_type or "",
+        exclude_generic_keywords=request.exclude_generic_keywords or "",
     )
 
 

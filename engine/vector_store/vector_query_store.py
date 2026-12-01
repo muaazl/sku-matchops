@@ -29,6 +29,11 @@ from qdrant_client.http.models import (
 )
 
 from engine.core import config
+from engine.preprocessing.text_normalizer import (
+    clean_prompt_value,
+    normalize_sku_text,
+    standardize_sku_units,
+)
 from engine.preprocessing.weight_preprocessor import clean_price_value
 from engine.vector_store.collection_store import (
     QdrantCollectionStore,
@@ -38,6 +43,15 @@ from engine.vector_store.collection_store import (
 
 logger = logging.getLogger("matchops.vector_store.query")
 
+CATALOG_PAYLOAD_KEYS: tuple[str, ...] = (
+    "db_uid",
+    "name",
+    "description",
+    "seller_category",
+    "price",
+    "basic_type",
+    "row_hash",
+)
 SEARCH_PAYLOAD = PayloadSelectorExclude(exclude=["row_hash"])
 
 
@@ -55,55 +69,47 @@ def parse_sparse_dict(sparse_dict: dict[str, float] | None) -> SparseVector:
     return SparseVector(indices=indices, values=values)
 
 
-def sanitize_catalog_payload(raw_payload: dict[str, Any], domain: str) -> dict[str, Any]:
-    """Strips junk columns, normalizes numeric prices, and cleans entity payloads."""
-    cleaned: dict[str, Any] = {}
-    junk_prefixes = ("_duplicated_", "Unnamed")
-    for k, v in raw_payload.items():
-        k_str = str(k).strip()
-        if not k_str or any(k_str.startswith(prefix) for prefix in junk_prefixes):
-            continue
-        if v is pd.NA or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
-            v = None
-        cleaned[k_str] = v
+def _clean_payload_text(raw_payload: dict[str, Any], key: str) -> str:
+    """Extracts a canonical scalar string from `raw_payload`, normalizing nulls to ''."""
+    val = raw_payload.get(key)
+    if val is None or val is pd.NA:
+        return ""
+    if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+        return ""
+    return clean_prompt_value(val)
 
-    if "Price" in cleaned and "price" in cleaned:
-        try:
-            cleaned["price"] = float(cleaned.get("price") or 0.0)
-        except Exception:
-            pass
-        del cleaned["Price"]
-    elif "Price" in cleaned:
-        cleaned["price"] = clean_price_value(cleaned["Price"])
-        del cleaned["Price"]
 
-    # Food domain weight cleanup: drop unpopulated weight_val triples.
-    w_val = cleaned.get("weight_val")
-    if domain == config.DOMAIN_FOOD or w_val in (
-        [None, None, None],
-        (None, None, None),
-        "[null, null, null]",
-        "(None, None, None)",
-        None,
-    ):
-        cleaned.pop("weight_val", None)
-        if domain == config.DOMAIN_FOOD and cleaned.get("clean_no_weights") == cleaned.get(
-            "clean_text"
-        ):
-            cleaned.pop("clean_no_weights", None)
+def order_payload_keys(payload: dict[str, Any] | None) -> dict[str, Any]:
+    """Returns a shallow copy of a point payload with canonical schema keys ordered first."""
+    if not payload:
+        return {}
+    ordered: dict[str, Any] = {}
+    for key in CATALOG_PAYLOAD_KEYS:
+        if key in payload:
+            ordered[key] = payload[key]
+    for key in sorted(k for k in payload if k not in ordered):
+        ordered[key] = payload[key]
+    return ordered
 
-    if "entities" in cleaned and isinstance(cleaned["entities"], dict):
-        ents = {
-            k: list(v) if isinstance(v, (set, list)) else v
-            for k, v in cleaned["entities"].items()
-            if v
-        }
-        if ents:
-            cleaned["entities"] = ents
-        else:
-            cleaned.pop("entities", None)
 
-    return cleaned
+def sanitize_catalog_payload(
+    raw_payload: dict[str, Any], domain: str = config.DOMAIN_MARKET
+) -> dict[str, Any]:
+    """Builds a minimal, fixed-order lowercase Qdrant catalog payload across both domains."""
+    _ = domain  # Schema is intentionally unified across market and food catalogs.
+    price_val = clean_price_value(raw_payload.get("price"))
+    if isinstance(price_val, float) and (math.isnan(price_val) or math.isinf(price_val)):
+        price_val = None
+
+    return {
+        "db_uid": _clean_payload_text(raw_payload, "db_uid"),
+        "name": _clean_payload_text(raw_payload, "name"),
+        "description": _clean_payload_text(raw_payload, "description"),
+        "seller_category": _clean_payload_text(raw_payload, "seller_category"),
+        "price": price_val,
+        "basic_type": _clean_payload_text(raw_payload, "basic_type"),
+        "row_hash": _clean_payload_text(raw_payload, "row_hash"),
+    }
 
 
 def build_point_vectors(
@@ -142,8 +148,8 @@ def build_hybrid_prefetch(
 
 
 def convert_hit_to_dict(hit: Any) -> dict[str, Any]:
-    """Converts a Qdrant ScoredPoint into a payload dictionary with `_qdrant_score_`."""
-    payload = hit.payload.copy() if hit.payload else {}
+    """Converts a Qdrant ScoredPoint into an ordered payload dictionary with `_qdrant_score_`."""
+    payload = order_payload_keys(hit.payload)
     payload.pop("row_hash", None)
     payload["_qdrant_score_"] = float(hit.score)
     return payload
@@ -216,7 +222,7 @@ class VectorQueryStore:
         indices = df.index.tolist()
         for list_idx, (orig_idx, payload) in enumerate(zip(indices, records)):
             db_uid = payload.get("db_uid")
-            unique_str = db_uid if db_uid else f"{orig_idx}_{payload.get('Name', '')}"
+            unique_str = db_uid if db_uid else f"{orig_idx}_{payload.get('name', '')}"
             point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, unique_str))
 
             sanitized_payload = sanitize_catalog_payload(payload, domain=domain)
@@ -291,7 +297,7 @@ class VectorQueryStore:
         sparse_vec_dict: dict[str, float] | None = None,
         domain: str = config.DOMAIN_MARKET,
         top_k: int = config.TOP_K_RETRIEVAL,
-        bt_filter: str | None = None,
+        basic_type_filter: str | None = None,
         bm25_vec_dict: dict[str, float] | None = None,
     ) -> list[dict[str, Any]]:
         """Executes single-query RRF hybrid search across dense, BM25, and sparse vectors."""
@@ -300,9 +306,9 @@ class VectorQueryStore:
         prefetch = build_hybrid_prefetch(dense_vec, bm25_vec_dict, sparse_vec_dict, top_k)
 
         must_conditions = []
-        if bt_filter:
+        if basic_type_filter:
             must_conditions.append(
-                FieldCondition(key="basictype", match=MatchValue(value=bt_filter))
+                FieldCondition(key="basic_type", match=MatchValue(value=basic_type_filter))
             )
         query_filter = Filter(must=must_conditions) if must_conditions else None
 
@@ -322,7 +328,7 @@ class VectorQueryStore:
         self,
         dense_vecs: list[np.ndarray],
         sparse_vec_dicts: list[dict[str, float]] | None = None,
-        bt_filters: list[str | None] | None = None,
+        basic_type_filters: list[str | None] | None = None,
         domain: str = config.DOMAIN_MARKET,
         top_k: int = config.TOP_K_RETRIEVAL,
         bm25_vec_dicts: list[dict[str, float]] | None = None,
@@ -334,7 +340,7 @@ class VectorQueryStore:
         collection_name = resolve_catalog_collection_name(domain)
         self._collections.ensure_collection_ready(collection_name)
         n = len(dense_vecs)
-        bt_filters = bt_filters or [None] * n
+        basic_type_filters = basic_type_filters or [None] * n
 
         requests: list[QueryRequest] = []
         for i in range(n):
@@ -343,9 +349,9 @@ class VectorQueryStore:
                 sparse_vec_dicts[i] if sparse_vec_dicts and i < len(sparse_vec_dicts) else None
             )
             must_conditions = []
-            if bt_filters[i]:
+            if basic_type_filters[i]:
                 must_conditions.append(
-                    FieldCondition(key="basictype", match=MatchValue(value=bt_filters[i]))
+                    FieldCondition(key="basic_type", match=MatchValue(value=basic_type_filters[i]))
                 )
             query_filter = Filter(must=must_conditions) if must_conditions else None
 
@@ -743,6 +749,10 @@ class VectorQueryStore:
             for hit in raw_points:
                 p_load = hit.payload or {}
                 clean_name = str(p_load.get("clean_text") or "").strip().lower()
+                if not clean_name:
+                    raw_name = str(p_load.get("name") or "").strip()
+                    if raw_name:
+                        clean_name = normalize_sku_text(standardize_sku_units(raw_name))
                 doc_len = p_load.get("token_count") or (
                     len(clean_name.split()) if clean_name else q_len
                 )
@@ -786,4 +796,7 @@ class VectorQueryStore:
                 with_payload=True,
             ).points
 
-        return [{"id": hit.id, "score": hit.score, "payload": hit.payload} for hit in points]
+        return [
+            {"id": hit.id, "score": hit.score, "payload": order_payload_keys(hit.payload)}
+            for hit in points
+        ]

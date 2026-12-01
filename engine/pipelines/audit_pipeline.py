@@ -5,12 +5,12 @@ import pandas as pd
 
 from engine.core import config
 from engine.pipelines.classification_pipeline import (
-    _get_gk_regex,
+    _get_generic_keywords_regex,
     _rrf_fusion,
     _weighted_fusion,
     get_status,
     get_strategy,
-    resolve_gk_confidence_and_status,
+    resolve_generic_keywords_confidence_and_status,
     tag_all_skus,
 )
 from engine.pipelines.matching_pipeline import (
@@ -33,25 +33,52 @@ from engine.preprocessing.flavor_preprocessor import (
 )
 from engine.preprocessing.text_normalizer import (
     build_ner_input_text,
+    clean_prompt_value,
     extract_weight_feature,
     format_catalog_row_for_reranker,
     format_matcher_rerank_text,
     normalize_sku_text,
+    parse_tag_set,
     prepare_ner_text,
     standardize_sku_units,
     strip_weight_tokens,
 )
 from engine.preprocessing.weight_preprocessor import (
-    resolve_bt_consensus_indices,
+    resolve_basic_type_consensus_indices,
     resolve_weight_bypass_candidate,
 )
+
+
+def _build_audit_candidate_trace(
+    cand_row,
+    cand_idx: int,
+    raw_cross_score: float,
+    final_cross_score: float,
+) -> dict:
+    """Formats a catalog candidate row for `stage3_cross_encoder.top_candidates`."""
+    return {
+        "cand_idx": cand_idx,
+        "catalog_name": clean_prompt_value(cand_row.get("name")),
+        "description": clean_prompt_value(cand_row.get("description")),
+        "seller_category": clean_prompt_value(cand_row.get("seller_category")),
+        "brand": clean_prompt_value(cand_row.get("brand")),
+        "flavor": clean_prompt_value(cand_row.get("flavor")),
+        "basic_type": clean_prompt_value(cand_row.get("basic_type")),
+        "generic_keywords": clean_prompt_value(cand_row.get("generic_keywords")),
+        "region": clean_prompt_value(cand_row.get("region")),
+        "category": clean_prompt_value(cand_row.get("category")),
+        "raw_cross_score": raw_cross_score,
+        "token_penalty": 0.0,
+        "brand_boost": 0.0,
+        "final_cross_score": final_cross_score,
+    }
 
 
 def _run_audit_template_enrichment(
     sku_name: str,
     domain: str,
-    curr_bt: str,
-    curr_gk: str,
+    curr_basic_type: str,
+    curr_generic_keywords: str,
     status_to_check: str,
     suggest_fn=None,
 ) -> tuple[str, str, bool, str, str, dict]:
@@ -59,8 +86,8 @@ def _run_audit_template_enrichment(
     return resolve_template_enrichment_for_sku(
         sku_name=sku_name,
         domain=domain,
-        curr_bt=curr_bt,
-        curr_gk=curr_gk,
+        curr_basic_type=curr_basic_type,
+        curr_generic_keywords=curr_generic_keywords,
         status_to_check=status_to_check,
         suggest_fn=suggest_fn,
     )
@@ -135,17 +162,18 @@ def run_sku_audit(
             except Exception:
                 ner_engine = None
 
-    extracted_entities = (
+    extracted_raw = (
         ner_engine.extract_entities(ner_text)
         if ner_engine and hasattr(ner_engine, "extract_entities")
         else {}
     )
+    in_brands = parse_tag_set((extracted_raw or {}).get("brand"))
+    in_flavors = parse_tag_set((extracted_raw or {}).get("flavor"))
 
     if domain == config.DOMAIN_FOOD and ner_engine:
-        flavor_set = extracted_entities.get("flavor", set())
         suffix = resolve_food_mixed_suffix(
             sku_name,
-            flavor_set,
+            in_flavors,
             meat_flavors=getattr(ner_engine, "meat_flavors", set()),
             vegetable_flavors=getattr(ner_engine, "vegetable_flavors", set()),
             seafood_flavors=getattr(ner_engine, "seafood_flavors", set()),
@@ -156,8 +184,10 @@ def run_sku_audit(
             clean_input = normalize_sku_text(standardize_sku_units(effective_sku_name))
             input_no_weights = strip_weight_tokens(clean_input)
             input_w_data = extract_weight_feature(clean_input)
-            flavor_set.add(suffix)
-            extracted_entities["flavor"] = flavor_set
+            in_flavors.add(suffix)
+
+    extracted_brands = sorted(in_brands)
+    extracted_flavors = sorted(in_flavors)
 
     audit_data["stage1_nlp"] = {
         "raw_sku": sku_name,
@@ -168,9 +198,8 @@ def run_sku_audit(
             "unit": input_w_data[1],
             "physical_form": input_w_data[2],
         },
-        "ner_entities": {
-            k: list(v) if isinstance(v, (set, list)) else v for k, v in extracted_entities.items()
-        },
+        "extracted_brands": extracted_brands,
+        "extracted_flavors": extracted_flavors,
         "food_domain_effective_sku": effective_sku_name,
         "food_suffix_added": food_suffix_added,
     }
@@ -196,30 +225,29 @@ def run_sku_audit(
     input_vec_bm25 = (encoded.get("bm25") or [{}])[0]
     input_vec_sparse = (encoded.get("sparse") or [None])[0]
 
-    bt_filter = None
-    bt_prediction = {}
+    basic_type_filter = None
+    basic_type_prediction = {}
     if pipeline.classifier:
         try:
-            bt_tag, confidence, source, _ = pipeline.classifier.predict_bt(
+            basic_type_tag, confidence, source, _ = pipeline.classifier.predict_basic_type(
                 input_vec_dense,
                 price=price,
                 sku_name=effective_sku_name,
                 sku_description=description,
             )
-            threshold = config.get_bt_confidence_threshold(source)
+            threshold = config.get_basic_type_confidence_threshold(source)
             applied = confidence >= threshold
             if applied:
-                bt_filter = bt_tag
-            bt_prediction = {
-                "predicted_bt": bt_tag,
+                basic_type_filter = basic_type_tag
+            basic_type_prediction = {
+                "predicted_basic_type": basic_type_tag,
                 "confidence": float(confidence),
                 "source": source,
-                "model": getattr(pipeline.classifier, "active_bt_model", "logreg"),
                 "threshold": threshold,
                 "filter_applied": applied,
             }
         except Exception as e:
-            bt_prediction = {"error": str(e)}
+            basic_type_prediction = {"error": str(e)}
 
     exact_bypass_row = None
     exact_bypass_reason = ""
@@ -233,11 +261,11 @@ def run_sku_audit(
             if isinstance(cat_indices, int):
                 cat_indices = [cat_indices]
 
-            consensus_indices = resolve_bt_consensus_indices(
+            consensus_indices = resolve_basic_type_consensus_indices(
                 pipeline.raw_catalog,
                 cat_indices,
-                conf_bt=bt_filter,
-                cat_bts_lower=getattr(pipeline, "_catalog_bts_lower", None),
+                conf_basic_type=basic_type_filter,
+                cat_basic_types_lower=getattr(pipeline, "_catalog_basic_types_lower", None),
             )
             selected_idx = consensus_indices[0] if consensus_indices else None
 
@@ -256,11 +284,11 @@ def run_sku_audit(
             if isinstance(cand_indices, int):
                 cand_indices = [cand_indices]
 
-            valid_cands = resolve_bt_consensus_indices(
+            valid_cands = resolve_basic_type_consensus_indices(
                 pipeline.raw_catalog,
                 cand_indices,
-                conf_bt=bt_filter,
-                cat_bts_lower=getattr(pipeline, "_catalog_bts_lower", None),
+                conf_basic_type=basic_type_filter,
+                cat_basic_types_lower=getattr(pipeline, "_catalog_basic_types_lower", None),
             )
 
             if valid_cands:
@@ -271,16 +299,18 @@ def run_sku_audit(
                 exact_bypass_reason = f"Fuzzy Match (100%){weight_reason}"
 
     filtered_cands = pd.DataFrame()
-    search_strategy = "BT-Filtered Hybrid Query" if bt_filter else "Full Hybrid Query"
+    search_strategy = (
+        "Basic Type Filtered Hybrid Query" if basic_type_filter else "Full Hybrid Query"
+    )
 
     if exact_bypass_row is not None:
         search_strategy = f"Exact Catalog Lookup ({exact_bypass_reason})"
 
-    if bt_filter:
+    if basic_type_filter:
         filtered_cands = pipeline.search_candidates(
             input_vec_dense,
             input_vec_sparse,
-            bt_filter=bt_filter,
+            basic_type_filter=basic_type_filter,
             input_vec_bm25=input_vec_bm25,
         )
 
@@ -292,13 +322,9 @@ def run_sku_audit(
     stripped_candidates_added = 0
     stripped_cands = pd.DataFrame()
 
-    if (
-        getattr(config, "ENABLE_BRAND_STRIPPED_SEARCH", True)
-        and extracted_entities
-        and any(extracted_entities.get("brand", []))
-    ):
+    if getattr(config, "ENABLE_BRAND_STRIPPED_SEARCH", True) and in_brands:
         brand_stripped = clean_input
-        for b in extracted_entities.get("brand", []):
+        for b in in_brands:
             pattern = re.compile(r"\b" + re.escape(b) + r"\b", re.IGNORECASE)
             brand_stripped = pattern.sub("", brand_stripped)
         brand_stripped = " ".join(brand_stripped.split()).strip()
@@ -329,7 +355,7 @@ def run_sku_audit(
             -round(float(c.get("_qdrant_score_", 0.0) or 0.0), 6),
             str(c.get("clean_text", "")),
             format_catalog_row_for_reranker(c, domain=domain),
-            str(c.get("basictype", c.get("BasicType", ""))),
+            str(c.get("basic_type", "")),
             str(c.get("db_uid", "")),
         )
     )
@@ -352,8 +378,8 @@ def run_sku_audit(
     candidates = pd.DataFrame(rerank_records) if rerank_records else pd.DataFrame()
 
     audit_data["stage2_candidate_retrieval"] = {
-        "classifier_bt_prediction": bt_prediction,
-        "bt_filter_used": bt_filter,
+        "classifier_basic_type_prediction": basic_type_prediction,
+        "basic_type_filter_used": basic_type_filter,
         "search_strategy": search_strategy,
         "brand_stripped_query": brand_stripped_query,
         "stripped_candidates_added": stripped_candidates_added,
@@ -366,15 +392,20 @@ def run_sku_audit(
             "score": 0.0,
             "status": "Low / Rejected",
             "logic_notes": "No candidates found in vector store",
-            "suggested_bt": "",
-            "suggested_gk": "",
+            "suggested_basic_type": "",
+            "basic_type_confidence": 0.0,
+            "basic_type_status": "Low / Rejected",
+            "suggested_generic_keywords": "",
+            "generic_keywords_confidence": 0.0,
+            "generic_keywords_status": "Low / Rejected",
             "suggested_region": "",
+            "region_confidence": 0.0,
+            "region_status": "Low / Rejected",
         }
         return audit_data
 
-    in_bf_key = "flavor" if domain == config.DOMAIN_FOOD else "brand"
     in_brand_or_flavor = ", ".join(
-        sorted(str(x) for x in (extracted_entities or {}).get(in_bf_key, []) if x)
+        extracted_flavors if domain == config.DOMAIN_FOOD else extracted_brands
     )
     formatted_query = format_matcher_rerank_text(
         name=input_no_weights,
@@ -407,69 +438,22 @@ def run_sku_audit(
 
     top_candidates_trace = []
     if exact_bypass_row is not None:
-        top_candidates_trace.append(
-            {
-                "cand_idx": 0,
-                "catalog_name": str(exact_bypass_row["Name"]),
-                "description": str(
-                    exact_bypass_row.get("Description", exact_bypass_row.get("description", ""))
-                ),
-                "seller_category": str(
-                    exact_bypass_row.get("SellerCategory")
-                    or exact_bypass_row.get("Seller_Category")
-                    or exact_bypass_row.get("category")
-                    or exact_bypass_row.get("region")
-                    or ""
-                ),
-                "brand": str(exact_bypass_row.get("Brand", exact_bypass_row.get("brand", ""))),
-                "basic_type": str(
-                    exact_bypass_row.get("basictype", exact_bypass_row.get("BasicType", ""))
-                ),
-                "generic_keywords": str(
-                    exact_bypass_row.get(
-                        "Generic keywords", exact_bypass_row.get("GenericKeywords", "")
-                    )
-                ),
-                "region_category": str(
-                    exact_bypass_row.get("region") or exact_bypass_row.get("category") or ""
-                ),
-                "raw_cross_score": 100.0,
-                "token_penalty": 0.0,
-                "brand_boost": 0.0,
-                "final_cross_score": 100.0,
-            }
-        )
+        top_candidates_trace.append(_build_audit_candidate_trace(exact_bypass_row, 0, 100.0, 100.0))
 
     for idx in sorted_indices[:10]:
         row = candidates.iloc[idx]
         if (
             exact_bypass_row is not None
-            and str(row["Name"]).strip().lower() == str(exact_bypass_row["Name"]).strip().lower()
+            and str(row["name"]).strip().lower() == str(exact_bypass_row["name"]).strip().lower()
         ):
             continue
         top_candidates_trace.append(
-            {
-                "cand_idx": int(idx),
-                "catalog_name": str(row["Name"]),
-                "description": str(row.get("Description", row.get("description", ""))),
-                "seller_category": str(
-                    row.get("SellerCategory")
-                    or row.get("Seller_Category")
-                    or row.get("category")
-                    or row.get("region")
-                    or ""
-                ),
-                "brand": str(row.get("Brand", row.get("brand", ""))),
-                "basic_type": str(row.get("basictype", row.get("BasicType", ""))),
-                "generic_keywords": str(
-                    row.get("Generic keywords", row.get("GenericKeywords", ""))
-                ),
-                "region_category": str(row.get("region") or row.get("category") or ""),
-                "raw_cross_score": float(row["raw_cross_score"]),
-                "token_penalty": 0.0,
-                "brand_boost": 0.0,
-                "final_cross_score": float(row["final_cross_score"]),
-            }
+            _build_audit_candidate_trace(
+                row,
+                int(idx),
+                float(row["raw_cross_score"]),
+                float(row["final_cross_score"]),
+            )
         )
     audit_data["stage3_cross_encoder"] = {"top_candidates": top_candidates_trace}
 
@@ -502,7 +486,8 @@ def run_sku_audit(
             cand_row_copy = dict(cand_row)
             gate_score, gate_status, gate_reasons = pipeline.rules.apply_logic_gates(
                 clean_input,
-                extracted_entities,
+                in_brands,
+                in_flavors,
                 cand_row_copy,
                 raw_score,
                 price,
@@ -511,13 +496,13 @@ def run_sku_audit(
                 domain=domain,
                 input_description=description,
                 input_category=category,
-                predicted_bt=bt_filter or "",
+                predicted_basic_type=basic_type_filter or "",
             )
             res_list.append(
                 {
-                    "candidate_name": str(cand_row_copy["Name"]),
+                    "candidate_name": str(cand_row_copy["name"]),
                     "clean_text": str(
-                        cand_row_copy.get("clean_text", cand_row_copy.get("Name", ""))
+                        cand_row_copy.get("clean_text", cand_row_copy.get("name", ""))
                     ),
                     "raw_cross_score": raw_score,
                     "computed_score": float(gate_score),
@@ -545,8 +530,8 @@ def run_sku_audit(
 
     if exact_bypass_row is not None:
         best_res = {
-            "candidate_name": str(exact_bypass_row["Name"]),
-            "clean_text": str(exact_bypass_row.get("clean_text", exact_bypass_row["Name"])),
+            "candidate_name": str(exact_bypass_row["name"]),
+            "clean_text": str(exact_bypass_row.get("clean_text", exact_bypass_row["name"])),
             "raw_cross_score": 100.0,
             "computed_score": 1.0,
             "status": "High Confidence",
@@ -557,7 +542,7 @@ def run_sku_audit(
         evaluated_results.append({**best_res, "rank": 1})
         win_reasons = exact_bypass_reason
 
-    elif bt_filter and not filtered_cands.empty:
+    elif basic_type_filter and not filtered_cands.empty:
         filtered_eval = eval_cand_df(filtered_cands)
         fallback_res = _pick_best(filtered_eval)
         for rank_i, item in enumerate(
@@ -567,7 +552,7 @@ def run_sku_audit(
 
         if fallback_res and fallback_res["status"] == "High Confidence":
             best_res = fallback_res
-            win_reasons = f"BT-Filtered ({bt_filter}) | {best_res['reasons']}"
+            win_reasons = f"Basic Type Filtered ({basic_type_filter}) | {best_res['reasons']}"
         else:
             unfiltered_pool = (
                 pd.concat([unfiltered_cands, stripped_cands], ignore_index=True).drop_duplicates(
@@ -590,10 +575,10 @@ def run_sku_audit(
                 best_uf is None or fallback_res["computed_score"] > best_uf["computed_score"]
             ):
                 best_res = fallback_res
-                win_reasons = f"BT-Filtered ({bt_filter}) [Low Confidence Fallback] | {fallback_res['reasons']}"
+                win_reasons = f"Basic Type Filtered ({basic_type_filter}) [Low Confidence Fallback] | {fallback_res['reasons']}"
             elif best_uf is not None:
                 best_res = best_uf
-                win_reasons = f"BT-Fallback (BT: {bt_filter}, score: {best_uf['computed_score']:.4f}) | {best_uf['reasons']}"
+                win_reasons = f"Basic Type Fallback (Basic Type: {basic_type_filter}, score: {best_uf['computed_score']:.4f}) | {best_uf['reasons']}"
     else:
         unfiltered_pool = (
             pd.concat([unfiltered_cands, stripped_cands], ignore_index=True).drop_duplicates(
@@ -610,8 +595,8 @@ def run_sku_audit(
 
         best_res = _pick_best(unfiltered_eval)
         if best_res:
-            if bt_filter:
-                win_reasons = f"BT-Fallback (BT: {bt_filter}, score: {best_res['computed_score']:.4f}) | {best_res['reasons']}"
+            if basic_type_filter:
+                win_reasons = f"Basic Type Fallback (Basic Type: {basic_type_filter}, score: {best_res['computed_score']:.4f}) | {best_res['reasons']}"
             else:
                 win_reasons = best_res["reasons"]
 
@@ -650,12 +635,12 @@ def run_sku_audit(
         win_status = "Low / Rejected"
         win_reasons = "No candidates passed gates"
 
-    orig_gk = str(winner.get("Generic keywords", winner.get("GenericKeywords", "")))
-    winner_gk = filter_matched_generic_keywords(
-        match_gk=orig_gk,
+    orig_generic_keywords = str(winner.get("generic_keywords") or "")
+    winner_generic_keywords = filter_matched_generic_keywords(
+        match_generic_keywords=orig_generic_keywords,
         domain=domain,
         clean_input=clean_input,
-        input_entities=extracted_entities,
+        input_flavors=in_flavors,
         winner_row=winner,
         rules=getattr(pipeline, "rules", None),
         flavor_categories=getattr(pipeline, "flavor_categories", None),
@@ -674,54 +659,63 @@ def run_sku_audit(
         s = str(v).strip()
         return s if s else None
 
-    region_val = (
-        _clean_val(winner, "region")
-        or _clean_val(winner, "Region")
-        or _clean_val(winner, "category")
-        or _clean_val(winner, "Category")
-        or _clean_val(winner, "Categories")
-        or ""
-    )
+    region_val = _clean_val(winner, "region" if domain == config.DOMAIN_FOOD else "category") or ""
 
     audit_data["stage5_matcher_result"] = {
-        "matched_catalog_name": str(winner["Name"]),
+        "matched_catalog_name": str(winner["name"]),
         "score": float(win_score),
         "status": win_status,
         "logic_notes": win_reasons,
-        "suggested_bt": str(winner.get("basictype", winner.get("BasicType", ""))),
-        "original_gk": orig_gk,
-        "filtered_gk": winner_gk,
+        "suggested_basic_type": str(winner.get("basic_type") or ""),
+        "original_generic_keywords": orig_generic_keywords,
+        "filtered_generic_keywords": winner_generic_keywords,
         "suggested_region": region_val,
     }
 
     if task == "matcher":
-        matcher_bt = str(winner.get("basictype", winner.get("BasicType", "")))
-        matcher_bt, matcher_gk, _, _, _, tmpl_details = _run_audit_template_enrichment(
-            effective_sku_name,
-            domain,
-            matcher_bt,
-            winner_gk,
-            win_status,
-            suggest_fn=suggest_fn,
+        matcher_basic_type = str(winner.get("basic_type") or "")
+        matcher_basic_type, matcher_generic_keywords, _, _, _, tmpl_details = (
+            _run_audit_template_enrichment(
+                effective_sku_name,
+                domain,
+                matcher_basic_type,
+                winner_generic_keywords,
+                win_status,
+                suggest_fn=suggest_fn,
+            )
         )
         audit_data["stage7_template_enrichment"] = tmpl_details
         audit_data["final_output"] = {
-            "matched_catalog_name": str(winner["Name"]),
+            "matched_catalog_name": str(winner["name"]),
             "score": float(win_score),
             "status": win_status,
             "logic_notes": win_reasons,
-            "suggested_bt": matcher_bt,
-            "suggested_gk": matcher_gk,
+            "suggested_basic_type": matcher_basic_type,
+            "basic_type_confidence": float(win_score),
+            "basic_type_status": win_status,
+            "suggested_generic_keywords": matcher_generic_keywords,
+            "generic_keywords_confidence": float(win_score),
+            "generic_keywords_status": win_status,
             "suggested_region": region_val,
+            "region_confidence": float(win_score),
+            "region_status": win_status,
+            "extracted_brands": extracted_brands,
+            "extracted_flavors": extracted_flavors,
             "pipeline_source": "Matcher",
             "escalated": False,
             "rules_applied": [],
         }
         return audit_data
 
-    curr_bt = str(winner.get("basictype", winner.get("BasicType", "")))
-    curr_gk = winner_gk
+    curr_basic_type = str(winner.get("basic_type") or "")
+    curr_generic_keywords = winner_generic_keywords
     curr_region = region_val
+    basic_type_conf_out = float(win_score)
+    basic_type_status_out = win_status
+    generic_keywords_conf_out = float(win_score)
+    generic_keywords_status_out = win_status
+    tt_conf_out = float(win_score)
+    tt_status_out = win_status
     pipeline_source = "Matcher"
     escalated = False
 
@@ -767,12 +761,16 @@ def run_sku_audit(
                 )
 
                 clf = clf_results[0]
-                bt_tag = str(clf.get("suggested_bt", "") or "").strip()
-                bt_conf = float(clf.get("bt_confidence", 0.0) or 0.0) if bt_tag else 0.0
-                gk_str = str(clf.get("suggested_gk", ""))
-                gk_conf = float(clf.get("gk_confidence", 0.0))
-                tt_val = str(clf.get("suggested_region", clf.get("suggested_category", "")))
-                tt_conf = float(clf.get("region_confidence", clf.get("category_confidence", 0.0)))
+                basic_type_tag = str(clf.get("suggested_basic_type", "") or "").strip()
+                basic_type_conf = (
+                    float(clf.get("basic_type_confidence", 0.0) or 0.0)
+                    if basic_type_tag
+                    else 0.0
+                )
+                generic_keywords_str = str(clf.get("suggested_generic_keywords", ""))
+                generic_keywords_conf = float(clf.get("generic_keywords_confidence", 0.0))
+                tt_val = str(clf.get("suggested_region", ""))
+                tt_conf = float(clf.get("region_confidence", 0.0))
 
                 scale_factor = (
                     0.75 / max(float(config.CONFIDENCE_THRESHOLD_HIGH), 0.01)
@@ -780,33 +778,41 @@ def run_sku_audit(
                     else 1.0
                 )
                 matcher_norm = min(float(win_score) * scale_factor, 1.0)
-                matcher_bt_confirmed = "BasicType Match (" in str(
+                matcher_basic_type_confirmed = "Basic Type Match (" in str(
                     win_reasons or ""
                 ) and win_status not in ("Low / Rejected", "Rejected")
                 classifier_won = (
-                    bool(bt_tag) and not matcher_bt_confirmed and bt_conf > matcher_norm
+                    bool(basic_type_tag)
+                    and not matcher_basic_type_confirmed
+                    and basic_type_conf > matcher_norm
                 )
                 pipeline_source = "Classifier" if classifier_won else "Matcher"
 
                 if classifier_won:
-                    same_bt_with_catalog_gk = (
-                        bool(curr_bt and curr_gk)
-                        and curr_bt.strip().lower() == bt_tag.strip().lower()
+                    same_basic_type_with_catalog_generic_keywords = (
+                        bool(curr_basic_type and curr_generic_keywords)
+                        and curr_basic_type.strip().lower() == basic_type_tag.strip().lower()
                     )
-                    curr_bt = bt_tag
-                    if not same_bt_with_catalog_gk:
-                        curr_gk = gk_str
+                    curr_basic_type = basic_type_tag
+                    basic_type_conf_out = float(basic_type_conf)
+                    basic_type_status_out = str(clf.get("basic_type_status") or "")
+                    if not same_basic_type_with_catalog_generic_keywords:
+                        curr_generic_keywords = generic_keywords_str
+                    generic_keywords_conf_out = float(generic_keywords_conf)
+                    generic_keywords_status_out = str(clf.get("generic_keywords_status") or "")
                     curr_region = tt_val
+                    tt_conf_out = float(tt_conf)
+                    tt_status_out = str(clf.get("region_status") or "")
 
-                clf_bt_status = str(clf.get("bt_status", ""))
+                clf_basic_type_status = str(clf.get("basic_type_status", ""))
                 audit_data["stage6_escalation"] = {
                     "escalated": True,
                     "escalation_reason": f"Matcher status '{win_status}' is in PIPELINE_ESCALATE_STATUSES",
-                    "classifier_bt": bt_tag,
-                    "classifier_bt_confidence": float(bt_conf),
-                    "classifier_bt_status": clf_bt_status,
-                    "classifier_gk": gk_str,
-                    "classifier_gk_confidence": float(gk_conf),
+                    "classifier_basic_type": basic_type_tag,
+                    "classifier_basic_type_confidence": float(basic_type_conf),
+                    "classifier_basic_type_status": clf_basic_type_status,
+                    "classifier_generic_keywords": generic_keywords_str,
+                    "classifier_generic_keywords_confidence": float(generic_keywords_conf),
                     "classifier_region": tt_val,
                     "classifier_region_confidence": float(tt_conf),
                     "matcher_normalized_score": float(matcher_norm),
@@ -823,25 +829,43 @@ def run_sku_audit(
         }
 
     esc_clf_status = (
-        str(audit_data.get("stage6_escalation", {}).get("classifier_bt_status", ""))
+        str(audit_data.get("stage6_escalation", {}).get("classifier_basic_type_status", ""))
         if (escalated and pipeline_source == "Classifier")
         else ""
     )
     status_to_check = esc_clf_status or win_status
-    curr_bt, curr_gk, template_applied, _, _, template_details = _run_audit_template_enrichment(
+    (
+        curr_basic_type,
+        curr_generic_keywords,
+        template_applied,
+        s_basic_type,
+        s_generic_keywords,
+        template_details,
+    ) = _run_audit_template_enrichment(
         effective_sku_name,
         domain,
-        curr_bt,
-        curr_gk,
+        curr_basic_type,
+        curr_generic_keywords,
         status_to_check,
         suggest_fn=suggest_fn,
     )
+    if template_applied:
+        if s_basic_type:
+            basic_type_conf_out = max(basic_type_conf_out, 0.95)
+            basic_type_status_out = "High Confidence"
+        if s_generic_keywords:
+            generic_keywords_conf_out = max(generic_keywords_conf_out, 0.95)
+            generic_keywords_status_out = "High Confidence"
 
     audit_data["stage7_template_enrichment"] = template_details
 
-    gk_list = [x.strip() for x in str(curr_gk).split(",") if x.strip()]
+    generic_keywords_list = [
+        x.strip() for x in str(curr_generic_keywords).split(",") if x.strip()
+    ]
     clf_conf = (
-        float(audit_data.get("stage6_escalation", {}).get("classifier_bt_confidence", 0.0))
+        float(
+            audit_data.get("stage6_escalation", {}).get("classifier_basic_type_confidence", 0.0)
+        )
         if escalated
         else 0.0
     )
@@ -850,42 +874,60 @@ def run_sku_audit(
     record = {
         "sku_name": effective_sku_name,
         "domain": domain,
-        "bt": curr_bt,
-        "gk": gk_list,
+        "basic_type": curr_basic_type,
+        "generic_keywords": generic_keywords_list,
         "region": curr_region if domain == config.DOMAIN_FOOD else None,
         "category": curr_region if domain == config.DOMAIN_MARKET else None,
         "price": price,
         "confidence": rules_confidence,
         "match_source": "Classifier" if pipeline_source == "Classifier" else "Matcher",
-        "matched_sku": str(winner["Name"]),
+        "matched_sku": str(winner["name"]),
         "reasoning": win_reasons,
     }
 
     aug_record = run_rules_engine(record)
-    final_bt = str(aug_record.get("bt") or "")
-    final_gk = (
-        ", ".join(aug_record.get("gk", []))
-        if isinstance(aug_record.get("gk"), list)
-        else str(aug_record.get("gk") or "")
+    final_basic_type = str(aug_record.get("basic_type") or "")
+    final_generic_keywords = (
+        ", ".join(aug_record.get("generic_keywords", []))
+        if isinstance(aug_record.get("generic_keywords"), list)
+        else str(aug_record.get("generic_keywords") or "")
     )
-    final_region = str(aug_record.get("region") or aug_record.get("category") or "")
+    final_region = str(
+        aug_record.get("region" if domain == config.DOMAIN_FOOD else "category") or ""
+    )
     rules_applied = aug_record.get("rules_applied", [])
 
     audit_data["stage8_rules_engine"] = {
         "rules_applied_count": len(rules_applied),
         "rules_applied": rules_applied,
-        "pre_rules_tags": {"bt": curr_bt, "gk": curr_gk, "region": curr_region},
-        "post_rules_tags": {"bt": final_bt, "gk": final_gk, "region": final_region},
+        "pre_rules_tags": {
+            "basic_type": curr_basic_type,
+            "generic_keywords": curr_generic_keywords,
+            "region": curr_region,
+        },
+        "post_rules_tags": {
+            "basic_type": final_basic_type,
+            "generic_keywords": final_generic_keywords,
+            "region": final_region,
+        },
     }
 
     audit_data["final_output"] = {
-        "matched_catalog_name": str(winner["Name"]),
+        "matched_catalog_name": str(winner["name"]),
         "score": float(win_score),
         "status": win_status,
         "logic_notes": win_reasons,
-        "suggested_bt": final_bt,
-        "suggested_gk": final_gk,
+        "suggested_basic_type": final_basic_type,
+        "basic_type_confidence": basic_type_conf_out,
+        "basic_type_status": basic_type_status_out,
+        "suggested_generic_keywords": final_generic_keywords,
+        "generic_keywords_confidence": generic_keywords_conf_out,
+        "generic_keywords_status": generic_keywords_status_out,
         "suggested_region": final_region,
+        "region_confidence": tt_conf_out,
+        "region_status": tt_status_out,
+        "extracted_brands": extracted_brands,
+        "extracted_flavors": extracted_flavors,
         "pipeline_source": pipeline_source,
         "escalated": escalated,
         "rules_applied": rules_applied,
@@ -945,203 +987,223 @@ def _audit_classifier_pipeline(
     vec_2d = vec_dense.reshape(1, -1)
 
     stage1 = audit_data.get("stage1_nlp", {})
-    extracted_entities = stage1.get("ner_entities", {})
+    extracted_brands = stage1.get("extracted_brands", [])
+    extracted_flavors = stage1.get("extracted_flavors", [])
 
     market_brand = ""
-    extracted_flavors = []
-    if domain == "market":
-        b_list = extracted_entities.get("brand", [])
-        if b_list:
-            market_brand = sorted(b_list, key=len, reverse=True)[0].title()
-    elif domain == "food":
-        extracted_flavors = list(extracted_entities.get("flavor", []))
+    if domain == "market" and extracted_brands:
+        market_brand = sorted(extracted_brands, key=len, reverse=True)[0].title()
 
-    bt_candidates = []
-    predicted_bt = ""
-    bt_conf = 0.0
-    bt_source = "zero-shot"
+    basic_type_candidates = []
+    predicted_basic_type = ""
+    basic_type_conf = 0.0
+    basic_type_source = "zero-shot"
     p_val = float(price) if price is not None else 0.0
 
     if (
-        getattr(classifier, "bt_model", "") == "arcface"
+        getattr(classifier, "basic_type_model", "") == "arcface"
         and getattr(classifier, "_arcface_session", None) is not None
     ):
         proba = classifier._get_arcface_model().predict_probas(vec_2d, [p_val])[0]
         top_indices = np.argsort(proba)[::-1][:10]
         for idx in top_indices:
-            bt_candidates.append(
+            basic_type_candidates.append(
                 {
-                    "bt": str(classifier._arcface_classes[idx]),
+                    "basic_type": str(classifier._arcface_classes[idx]),
                     "score": float(proba[idx]),
                     "source": "trained",
                 }
             )
         best_idx = int(np.argmax(proba))
         best_prob = float(proba[best_idx])
-        if best_prob >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
-            predicted_bt = str(classifier._arcface_classes[best_idx])
-            bt_conf = best_prob
-            bt_source = "trained"
+        if best_prob >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
+            predicted_basic_type = str(classifier._arcface_classes[best_idx])
+            basic_type_conf = best_prob
+            basic_type_source = "trained"
     elif (
-        getattr(classifier, "bt_model", "") == "logreg"
+        getattr(classifier, "basic_type_model", "") == "logreg"
         and classifier._trained
-        and getattr(classifier, "_bt_clf", None) is not None
+        and getattr(classifier, "_basic_type_clf", None) is not None
     ):
         scaled_p = classifier._preprocess_prices([p_val], is_training=False)
         vec_with_price = np.hstack([vec_2d, scaled_p])
-        proba = classifier._bt_clf.predict_proba(vec_with_price)[0]
+        proba = classifier._basic_type_clf.predict_proba(vec_with_price)[0]
         top_indices = np.argsort(proba)[::-1][:10]
         for idx in top_indices:
-            bt_candidates.append(
+            basic_type_candidates.append(
                 {
-                    "bt": str(classifier._bt_enc.classes_[idx]),
+                    "basic_type": str(classifier._basic_type_enc.classes_[idx]),
                     "score": float(proba[idx]),
                     "source": "trained",
                 }
             )
         best_idx = int(np.argmax(proba))
         best_prob = float(proba[best_idx])
-        if best_prob >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
-            predicted_bt = str(classifier._bt_enc.classes_[best_idx])
-            bt_conf = best_prob
-            bt_source = "trained"
+        if best_prob >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
+            predicted_basic_type = str(classifier._basic_type_enc.classes_[best_idx])
+            basic_type_conf = best_prob
+            basic_type_source = "trained"
 
     cold_router = getattr(classifier, "cold_start_router", None)
-    if not predicted_bt and cold_router is not None:
+    if not predicted_basic_type and cold_router is not None:
         r_tag, r_conf, r_src, _ = cold_router.route_single(
             vec_2d[0], sku_name=sku_name, sku_description=description, price=price
         )
-        if r_tag and r_conf >= config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD:
-            predicted_bt = r_tag
-            bt_conf = r_conf
-            bt_source = r_src
+        if r_tag and r_conf >= config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD:
+            predicted_basic_type = r_tag
+            basic_type_conf = r_conf
+            basic_type_source = r_src
 
-    if not predicted_bt and getattr(classifier, "bt_labels", None):
-        scores_pure = (vec_2d @ classifier.bt_embs_pure.T)[0]
-        scores_desc = (vec_2d @ classifier.bt_embs_desc.T)[0]
+    if not predicted_basic_type and getattr(classifier, "basic_type_labels", None):
+        scores_pure = (vec_2d @ classifier.basic_type_embs_pure.T)[0]
+        scores_desc = (vec_2d @ classifier.basic_type_embs_desc.T)[0]
         scores = np.maximum(scores_pure, scores_desc)
         top_indices = np.argsort(scores)[::-1][:10]
-        if not bt_candidates:
+        if not basic_type_candidates:
             for idx in top_indices:
-                bt_candidates.append(
+                basic_type_candidates.append(
                     {
-                        "bt": str(classifier.bt_labels[idx]),
+                        "basic_type": str(classifier.basic_type_labels[idx]),
                         "score": float(scores[idx]),
                         "source": "zero-shot",
                     }
                 )
         best_idx = int(np.argmax(scores))
-        predicted_bt = str(classifier.bt_labels[best_idx])
-        bt_conf = float(scores[best_idx])
-        bt_source = "zero-shot"
+        predicted_basic_type = str(classifier.basic_type_labels[best_idx])
+        basic_type_conf = float(scores[best_idx])
+        basic_type_source = "zero-shot"
 
     flavor_conflict = False
     conflict_notes = ""
-    if extracted_flavors and predicted_bt and hasattr(classifier, "food_flavors_dict"):
-        bt_flavors = extract_canonical_flavors(predicted_bt, classifier.food_flavors_dict)
+    if extracted_flavors and predicted_basic_type and hasattr(classifier, "food_flavors_dict"):
+        basic_type_flavors = extract_canonical_flavors(
+            predicted_basic_type, classifier.food_flavors_dict
+        )
         input_flavors = set()
         for f in extracted_flavors:
             input_flavors.update(extract_canonical_flavors(f, classifier.food_flavors_dict))
-        if bt_flavors and input_flavors and bt_flavors.isdisjoint(input_flavors):
+        if basic_type_flavors and input_flavors and basic_type_flavors.isdisjoint(input_flavors):
             flavor_conflict = True
-            conflict_notes = f"Flavor conflict: BT '{predicted_bt}' flavors {list(bt_flavors)} disjoint from input flavors {list(input_flavors)}"
-            predicted_bt = ""
-            bt_conf = 0.0
-            bt_source = "conflict"
+            conflict_notes = f"Flavor conflict: Basic Type '{predicted_basic_type}' flavors {list(basic_type_flavors)} disjoint from input flavors {list(input_flavors)}"
+            predicted_basic_type = ""
+            basic_type_conf = 0.0
+            basic_type_source = "conflict"
 
-    bt_status = get_status(bt_conf, bool(predicted_bt), bt_source)
+    basic_type_status = get_status(basic_type_conf, bool(predicted_basic_type), basic_type_source)
 
-    audit_data["stage2_bt_classification"] = {
-        "predicted_bt": predicted_bt,
-        "confidence": bt_conf,
-        "source": bt_source,
-        "model": getattr(classifier, "active_bt_model", "logreg"),
-        "status": bt_status,
-        "threshold": config.get_bt_confidence_threshold(bt_source),
+    audit_data["stage2_basic_type_classification"] = {
+        "predicted_basic_type": predicted_basic_type,
+        "confidence": basic_type_conf,
+        "source": basic_type_source,
+        "status": basic_type_status,
+        "threshold": config.get_basic_type_confidence_threshold(basic_type_source),
         "flavor_conflict": flavor_conflict,
         "conflict_notes": conflict_notes,
-        "top_candidates": bt_candidates,
+        "top_candidates": basic_type_candidates,
     }
 
     strategy = get_strategy(classifier.domain)
 
-    guaranteed = list(classifier.get_guaranteed_gk(predicted_bt))
-    bt_gk_map = getattr(classifier, "bt_gk_map", {})
-    allowed_gks_for_bt = bt_gk_map.get(predicted_bt, [])
-    allowed_gks_lower = {kw.lower().strip() for kw in allowed_gks_for_bt}
+    guaranteed = list(classifier.get_guaranteed_generic_keywords(predicted_basic_type))
+    basic_type_generic_keywords_map = getattr(classifier, "basic_type_generic_keywords_map", {})
+    allowed_generic_keywords_for_basic_type = basic_type_generic_keywords_map.get(
+        predicted_basic_type, []
+    )
+    allowed_generic_keywords_lower = {
+        kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type
+    }
 
-    if predicted_bt and predicted_bt not in guaranteed:
-        bt_lower = predicted_bt.lower().strip()
-        all_known_gks_lower = {
-            gk.lower().strip() for gk_list in bt_gk_map.values() for gk in gk_list
+    if predicted_basic_type and predicted_basic_type not in guaranteed:
+        basic_type_lower = predicted_basic_type.lower().strip()
+        all_known_generic_keywords_lower = {
+            kw.lower().strip()
+            for kw_list in basic_type_generic_keywords_map.values()
+            for kw in kw_list
         }
-        if bt_lower in all_known_gks_lower:
-            guaranteed.append(predicted_bt)
+        if basic_type_lower in all_known_generic_keywords_lower:
+            guaranteed.append(predicted_basic_type)
 
-    literal_matched_gks = []
+    literal_matched_generic_keywords = []
     sku_name_lower = sku_name.lower()
-    if allowed_gks_for_bt:
-        gk_pool = [gk.lower().strip() for gk in allowed_gks_for_bt if gk.strip()]
-        gk_map = {gk.lower().strip(): gk for gk in allowed_gks_for_bt if gk.strip()}
+    if allowed_generic_keywords_for_basic_type:
+        generic_keywords_pool = [
+            kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type if kw.strip()
+        ]
+        generic_keywords_map = {
+            kw.lower().strip(): kw
+            for kw in allowed_generic_keywords_for_basic_type
+            if kw.strip()
+        }
     else:
-        gk_map = {}
-        for gk_list in bt_gk_map.values():
-            for gk in gk_list:
-                clean = gk.lower().strip()
-                if clean and clean not in gk_map:
-                    gk_map[clean] = gk
-        gk_pool = list(gk_map.keys())
+        generic_keywords_map = {}
+        for kw_list in basic_type_generic_keywords_map.values():
+            for kw in kw_list:
+                clean = kw.lower().strip()
+                if clean and clean not in generic_keywords_map:
+                    generic_keywords_map[clean] = kw
+        generic_keywords_pool = list(generic_keywords_map.keys())
 
-    if gk_pool:
-        pattern = _get_gk_regex(tuple(gk_pool))
+    if generic_keywords_pool:
+        pattern = _get_generic_keywords_regex(tuple(generic_keywords_pool))
         for match in pattern.finditer(sku_name_lower):
-            matched_gk_lower = match.group(1)
-            original_gk = gk_map[matched_gk_lower]
-            literal_matched_gks.append(original_gk)
-            if original_gk not in guaranteed:
-                guaranteed.append(original_gk)
+            matched_kw_lower = match.group(1)
+            original_kw = generic_keywords_map[matched_kw_lower]
+            literal_matched_generic_keywords.append(original_kw)
+            if original_kw not in guaranteed:
+                guaranteed.append(original_kw)
 
-    trained_gk = []
+    trained_generic_keywords = []
     trained_conf = 0.0
-    trained_gk_trace = []
-    if classifier._trained and getattr(classifier, "_gk_clf", None) is not None:
+    trained_generic_keywords_trace = []
+    if classifier._trained and getattr(classifier, "_generic_keywords_clf", None) is not None:
         scaled_p = classifier._preprocess_prices([p_val], is_training=False)
         vec_with_price = np.hstack([vec_2d, scaled_p])
-        gk_proba = classifier._gk_clf.predict_proba(vec_with_price)[0]
-        threshold = config.GK_TRAINED_CONFIDENCE_THRESHOLD
-        predicted_indices = np.nonzero(gk_proba >= threshold)[0]
+        generic_keywords_proba = classifier._generic_keywords_clf.predict_proba(vec_with_price)[0]
+        threshold = config.GENERIC_KEYWORDS_TRAINED_CONFIDENCE_THRESHOLD
+        predicted_indices = np.nonzero(generic_keywords_proba >= threshold)[0]
         if len(predicted_indices) > 0:
-            trained_gk = classifier._gk_enc.classes_[predicted_indices].tolist()
-            trained_conf = float(np.mean(gk_proba[predicted_indices]))
-        for idx in np.argsort(gk_proba)[::-1][:15]:
-            prob = float(gk_proba[idx])
+            trained_generic_keywords = classifier._generic_keywords_enc.classes_[
+                predicted_indices
+            ].tolist()
+            trained_conf = float(np.mean(generic_keywords_proba[predicted_indices]))
+        for idx in np.argsort(generic_keywords_proba)[::-1][:15]:
+            prob = float(generic_keywords_proba[idx])
             if prob >= 0.05:
-                trained_gk_trace.append(
+                trained_generic_keywords_trace.append(
                     {
-                        "tag": str(classifier._gk_enc.classes_[idx]),
+                        "tag": str(classifier._generic_keywords_enc.classes_[idx]),
                         "score": prob,
                         "threshold_passed": bool(prob >= threshold),
                     }
                 )
 
-    trained_gk_source = "trained" if trained_gk else "zero-shot"
+    trained_generic_keywords_source = "trained" if trained_generic_keywords else "zero-shot"
     search_allowed_tags, early_return = strategy.filter_search_tags(
-        allowed_gks_for_bt, trained_conf, trained_gk_source, guaranteed
+        allowed_generic_keywords_for_basic_type,
+        trained_conf,
+        trained_generic_keywords_source,
+        guaranteed,
     )
 
     dense_hits, bm25_hits, sparse_hits = [], [], []
     fused_candidates = []
     scored_candidates = []
-    trained_gk_clean = []
+    trained_generic_keywords_clean = []
     pruned_by_flavor = []
     synth_added = 0
     guaranteed_clean = list(guaranteed)
-    trained_gk_final = []
+    trained_generic_keywords_final = []
 
     if early_return is not None:
-        merged_gk = list(early_return[0])
-        gk_conf, gk_status, _ = resolve_gk_confidence_and_status(
-            trained_conf, trained_gk_source, float(early_return[1]), False, bool(merged_gk)
+        merged_generic_keywords = list(early_return[0])
+        generic_keywords_conf, generic_keywords_status, _ = (
+            resolve_generic_keywords_confidence_and_status(
+                trained_conf,
+                trained_generic_keywords_source,
+                float(early_return[1]),
+                False,
+                bool(merged_generic_keywords),
+            )
         )
     else:
         if vector_store is not None:
@@ -1149,7 +1211,7 @@ def _audit_classifier_pipeline(
                 dense_query=vec_dense,
                 sparse_query=vec_sparse,
                 limit=config.TAG_SEARCH_LIMIT,
-                filter_dict_type="gk",
+                filter_dict_type="generic_keywords",
                 domain=classifier.domain,
                 allowed_tags=search_allowed_tags,
                 bm25_query=vec_bm25,
@@ -1160,19 +1222,21 @@ def _audit_classifier_pipeline(
                 fused_candidates = _weighted_fusion(dense_hits, bm25_hits, sparse_hits)
 
         top_candidates = fused_candidates[: config.TOP_K_RETRIEVAL]
-        top_candidates = strategy.apply_post_search_filters(top_candidates, allowed_gks_lower)
+        top_candidates = strategy.apply_post_search_filters(
+            top_candidates, allowed_generic_keywords_lower
+        )
 
         synth_before = len(top_candidates)
         top_candidates = strategy.inject_synthetic_tags(
-            top_candidates, market_brand, predicted_bt, category, extracted_flavors
+            top_candidates, market_brand, predicted_basic_type, category, extracted_flavors
         )
         synth_added = len(top_candidates) - synth_before
 
         ner_engine_clf = ner_engine or getattr(classifier, "ner_engine", None)
-        guaranteed_clean, trained_gk_clean, top_candidates_clean = (
+        guaranteed_clean, trained_generic_keywords_clean, top_candidates_clean = (
             strategy.apply_flavor_leak_filters(
                 list(guaranteed),
-                list(trained_gk),
+                list(trained_generic_keywords),
                 list(top_candidates),
                 extracted_flavors,
                 ner_engine_clf,
@@ -1202,7 +1266,9 @@ def _audit_classifier_pipeline(
                 scores = [float(s) for s in raw_scores]
             for c, score in zip(top_candidates_clean, scores):
                 tag_lower = c["tag"].lower().strip()
-                passed = strategy.get_reranker_threshold(score, tag_lower, allowed_gks_lower)
+                passed = strategy.get_reranker_threshold(
+                    score, tag_lower, allowed_generic_keywords_lower
+                )
                 scored_candidates.append(
                     {
                         "tag": c["tag"],
@@ -1215,7 +1281,7 @@ def _audit_classifier_pipeline(
             if scored_candidates:
                 top_score = scored_candidates[0]["score"]
                 margin_cutoff = max(config.RERANKER_THRESHOLD, top_score - config.RERANKER_MARGIN)
-                max_reranked = int(getattr(config, "MAX_RERANKED_GK_TAGS", 5) or 0)
+                max_reranked = int(getattr(config, "MAX_RERANKED_GENERIC_KEYWORDS_TAGS", 5) or 0)
                 kept_reranked = 0
                 for item in scored_candidates:
                     if item["threshold_passed"] and item["score"] < margin_cutoff:
@@ -1228,7 +1294,7 @@ def _audit_classifier_pipeline(
                         if max_reranked > 0 and kept_reranked > max_reranked:
                             item["threshold_passed"] = False
                             item["prune_reason_override"] = (
-                                f"Exceeded top-{max_reranked} reranked GK cap"
+                                f"Exceeded top-{max_reranked} reranked Generic Keywords cap"
                             )
 
             reranked_tags = [item["tag"] for item in scored_candidates if item["threshold_passed"]]
@@ -1239,17 +1305,25 @@ def _audit_classifier_pipeline(
             if top_candidates_clean:
                 final_conf = min(1.0, top_candidates_clean[0]["score"])
 
-        trained_gk_final = strategy.filter_final_trained_gk(trained_gk_clean, allowed_gks_lower)
-        merged_gk = []
+        trained_generic_keywords_final = strategy.filter_final_trained_generic_keywords(
+            trained_generic_keywords_clean, allowed_generic_keywords_lower
+        )
+        merged_generic_keywords = []
         seen = set()
-        for tag in guaranteed_clean + trained_gk_final + reranked_tags:
+        for tag in guaranteed_clean + trained_generic_keywords_final + reranked_tags:
             key = tag.lower().strip()
             if key not in seen:
                 seen.add(key)
-                merged_gk.append(tag)
+                merged_generic_keywords.append(tag)
 
-        gk_conf, gk_status, _ = resolve_gk_confidence_and_status(
-            trained_conf, trained_gk_source, final_conf, used_reranker, bool(merged_gk)
+        generic_keywords_conf, generic_keywords_status, _ = (
+            resolve_generic_keywords_confidence_and_status(
+                trained_conf,
+                trained_generic_keywords_source,
+                final_conf,
+                used_reranker,
+                bool(merged_generic_keywords),
+            )
         )
 
     all_considered_map = {}
@@ -1259,7 +1333,7 @@ def _audit_classifier_pipeline(
         all_considered_map[key] = {
             "tag": g_tag,
             "source": "Guaranteed / Schema"
-            if g_tag not in literal_matched_gks
+            if g_tag not in literal_matched_generic_keywords
             else "Literal SKU Match",
             "base_score": 1.0,
             "reranker_score": None,
@@ -1268,20 +1342,20 @@ def _audit_classifier_pipeline(
             "prune_reason": None
             if g_tag in guaranteed_clean
             else "Flavor conflict with SKU entities",
-            "is_selected": g_tag in merged_gk,
+            "is_selected": g_tag in merged_generic_keywords,
         }
 
-    for t_item in trained_gk_trace:
+    for t_item in trained_generic_keywords_trace:
         key = t_item["tag"].lower().strip()
         if key not in all_considered_map:
-            is_kept = t_item["tag"] in trained_gk_final
+            is_kept = t_item["tag"] in trained_generic_keywords_final
             all_considered_map[key] = {
                 "tag": t_item["tag"],
                 "source": "Trained Multi-Label ML",
                 "base_score": t_item["score"],
                 "reranker_score": None,
                 "threshold_passed": t_item["threshold_passed"],
-                "flavor_filter_passed": t_item["tag"] in trained_gk_clean,
+                "flavor_filter_passed": t_item["tag"] in trained_generic_keywords_clean,
                 "prune_reason": None
                 if is_kept
                 else (
@@ -1289,13 +1363,13 @@ def _audit_classifier_pipeline(
                     if not t_item["threshold_passed"]
                     else "Filtered by schema / flavor"
                 ),
-                "is_selected": t_item["tag"] in merged_gk,
+                "is_selected": t_item["tag"] in merged_generic_keywords,
             }
 
     for s_item in scored_candidates:
         key = s_item["tag"].lower().strip()
         if key not in all_considered_map:
-            is_kept = s_item["tag"] in merged_gk
+            is_kept = s_item["tag"] in merged_generic_keywords
             all_considered_map[key] = {
                 "tag": s_item["tag"],
                 "source": "Synthetic Injected"
@@ -1343,13 +1417,13 @@ def _audit_classifier_pipeline(
         )
     )
 
-    audit_data["stage3_gk_classification"] = {
-        "suggested_gk": ", ".join(merged_gk),
-        "confidence": gk_conf,
-        "status": gk_status,
+    audit_data["stage3_generic_keywords_classification"] = {
+        "suggested_generic_keywords": ", ".join(merged_generic_keywords),
+        "confidence": generic_keywords_conf,
+        "status": generic_keywords_status,
         "guaranteed_tags": guaranteed_clean,
-        "trained_gk_tags": trained_gk_final,
-        "literal_matched_tags": literal_matched_gks,
+        "trained_generic_keywords_tags": trained_generic_keywords_final,
+        "literal_matched_tags": literal_matched_generic_keywords,
         "vector_search_hits_count": len(dense_hits) + len(bm25_hits) + len(sparse_hits),
         "synthetic_tags_injected": synth_added,
         "pruned_by_flavor_leak": pruned_by_flavor,
@@ -1362,8 +1436,8 @@ def _audit_classifier_pipeline(
     third_tag_source = "zero-shot"
     override_applied = False
 
-    if predicted_bt and predicted_bt in classifier.third_tag_overrides:
-        chosen_third_tag = classifier.third_tag_overrides[predicted_bt]
+    if predicted_basic_type and predicted_basic_type in classifier.third_tag_overrides:
+        chosen_third_tag = classifier.third_tag_overrides[predicted_basic_type]
         third_tag_conf = 1.0
         third_tag_source = "override"
         override_applied = True
@@ -1372,7 +1446,7 @@ def _audit_classifier_pipeline(
                 "tag": chosen_third_tag,
                 "score": 1.0,
                 "source": "override",
-                "note": f"Exact catalog override mapped from BT '{predicted_bt}'",
+                "note": f"Exact catalog override mapped from Basic Type '{predicted_basic_type}'",
             }
         )
     elif classifier._trained and getattr(classifier, "_third_tag_clf", None) is not None:
@@ -1425,74 +1499,93 @@ def _audit_classifier_pipeline(
         "top_candidates": third_tag_candidates,
     }
 
-    curr_bt, new_gk_str, tmpl_ok, s_bt, s_gk, template_details = _run_audit_template_enrichment(
+    (
+        curr_basic_type,
+        new_generic_keywords_str,
+        tmpl_ok,
+        s_basic_type,
+        s_generic_keywords,
+        template_details,
+    ) = _run_audit_template_enrichment(
         sku_name,
         domain,
-        predicted_bt,
-        ", ".join(merged_gk),
-        bt_status,
+        predicted_basic_type,
+        ", ".join(merged_generic_keywords),
+        basic_type_status,
         suggest_fn=suggest_fn,
     )
-    curr_gk_list = [x.strip() for x in new_gk_str.split(",") if x.strip()] if new_gk_str else []
+    curr_generic_keywords_list = (
+        [x.strip() for x in new_generic_keywords_str.split(",") if x.strip()]
+        if new_generic_keywords_str
+        else []
+    )
     if tmpl_ok:
-        if s_bt:
-            bt_conf = max(bt_conf, 0.95)
-            bt_status = "AUTO"
-            bt_source = "template"
-        if s_gk:
-            gk_conf = max(gk_conf, 0.95)
-            gk_status = "AUTO"
+        if s_basic_type:
+            basic_type_conf = max(basic_type_conf, 0.95)
+            basic_type_status = "AUTO"
+            basic_type_source = "template"
+        if s_generic_keywords:
+            generic_keywords_conf = max(generic_keywords_conf, 0.95)
+            generic_keywords_status = "AUTO"
 
     audit_data["stage7_template_enrichment"] = template_details
 
-    rules_confidence = max(bt_conf, gk_conf, third_tag_conf)
+    rules_confidence = max(basic_type_conf, generic_keywords_conf, third_tag_conf)
     record = {
         "sku_name": sku_name,
         "domain": domain,
-        "bt": curr_bt,
-        "gk": curr_gk_list,
+        "basic_type": curr_basic_type,
+        "generic_keywords": curr_generic_keywords_list,
         "region": chosen_third_tag if domain == config.DOMAIN_FOOD else None,
         "category": chosen_third_tag if domain == config.DOMAIN_MARKET else None,
         "price": price,
         "confidence": rules_confidence,
         "match_source": "Classifier",
         "matched_sku": "",
-        "reasoning": f"Classifier predicted BT='{curr_bt}', GK='{', '.join(curr_gk_list)}', {tag_label}='{chosen_third_tag}'",
+        "reasoning": f"Classifier predicted Basic Type='{curr_basic_type}', Generic Keywords='{', '.join(curr_generic_keywords_list)}', {tag_label}='{chosen_third_tag}'",
     }
 
     aug_record = run_rules_engine(record)
-    final_bt = str(aug_record.get("bt") or "")
-    final_gk = (
-        ", ".join(aug_record.get("gk", []))
-        if isinstance(aug_record.get("gk"), list)
-        else str(aug_record.get("gk") or "")
+    final_basic_type = str(aug_record.get("basic_type") or "")
+    final_generic_keywords = (
+        ", ".join(aug_record.get("generic_keywords", []))
+        if isinstance(aug_record.get("generic_keywords"), list)
+        else str(aug_record.get("generic_keywords") or "")
     )
-    final_region = str(aug_record.get("region") or aug_record.get("category") or "")
+    final_region = str(
+        aug_record.get("region" if domain == config.DOMAIN_FOOD else "category") or ""
+    )
     rules_applied = aug_record.get("rules_applied", [])
 
     audit_data["stage5_rules_engine"] = {
         "rules_applied_count": len(rules_applied),
         "rules_applied": rules_applied,
         "pre_rules_tags": {
-            "bt": curr_bt,
-            "gk": ", ".join(curr_gk_list),
+            "basic_type": curr_basic_type,
+            "generic_keywords": ", ".join(curr_generic_keywords_list),
             "region": chosen_third_tag,
         },
-        "post_rules_tags": {"bt": final_bt, "gk": final_gk, "region": final_region},
+        "post_rules_tags": {
+            "basic_type": final_basic_type,
+            "generic_keywords": final_generic_keywords,
+            "region": final_region,
+        },
     }
 
     audit_data["final_output"] = {
-        "suggested_bt": final_bt,
-        "bt_confidence": bt_conf,
-        "bt_status": bt_status,
-        "bt_source": bt_source,
-        "suggested_gk": final_gk,
-        "gk_confidence": gk_conf,
-        "gk_status": gk_status,
+        "suggested_basic_type": final_basic_type,
+        "basic_type_confidence": basic_type_conf,
+        "basic_type_status": basic_type_status,
+        "basic_type_source": basic_type_source,
+        "suggested_generic_keywords": final_generic_keywords,
+        "generic_keywords_confidence": generic_keywords_conf,
+        "generic_keywords_status": generic_keywords_status,
         "suggested_region": final_region,
         "region_confidence": third_tag_conf,
         "region_status": third_tag_status,
         "region_source": third_tag_source,
+        "extracted_brands": extracted_brands,
+        "extracted_flavors": extracted_flavors,
         "rules_applied": rules_applied,
         "pipeline_source": "Classifier",
     }

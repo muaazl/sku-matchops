@@ -20,59 +20,59 @@ class TestRulesActions(unittest.TestCase):
         rule.actions = actions
         return rule
 
-    def test_set_bt(self):
-        rule = self._create_rule([{"action_type": "set_bt", "value": "Ice Cream Tub"}])
-        record = {"bt": "Ice Cream Cone"}
+    def test_set_basic_type(self):
+        rule = self._create_rule([{"action_type": "set_basic_type", "value": "Ice Cream Tub"}])
+        record = {"basic_type": "Ice Cream Cone"}
         changes = apply_actions(rule, record)
-        self.assertEqual(record["bt"], "Ice Cream Tub")
-        self.assertIn("BT changed to 'Ice Cream Tub'", changes)
+        self.assertEqual(record["basic_type"], "Ice Cream Tub")
+        self.assertIn("Basic Type changed to 'Ice Cream Tub'", changes)
 
         # Same value should be a no-op and not log a change
         changes_noop = apply_actions(rule, record)
         self.assertEqual(changes_noop, "")
 
-    def test_add_gk(self):
-        rule = self._create_rule([{"action_type": "add_gk", "value": "Vanilla"}])
+    def test_add_generic_keyword(self):
+        rule = self._create_rule([{"action_type": "add_generic_keyword", "value": "Vanilla"}])
 
         # Normal list
-        record = {"gk": ["Dairy"]}
+        record = {"generic_keywords": ["Dairy"]}
         changes = apply_actions(rule, record)
-        self.assertEqual(record["gk"], ["Dairy", "Vanilla"])
-        self.assertIn("Added GK 'Vanilla'", changes)
+        self.assertEqual(record["generic_keywords"], ["Dairy", "Vanilla"])
+        self.assertIn("Added Generic Keyword 'Vanilla'", changes)
 
         # Duplicate should be a no-op
         changes_dup = apply_actions(rule, record)
-        self.assertEqual(record["gk"], ["Dairy", "Vanilla"])
+        self.assertEqual(record["generic_keywords"], ["Dairy", "Vanilla"])
         self.assertEqual(changes_dup, "")
 
-        # Missing 'gk' key
+        # Missing 'generic_keywords' key
         record_missing = {}
         changes_missing = apply_actions(rule, record_missing)
-        self.assertEqual(record_missing["gk"], ["Vanilla"])
-        self.assertIn("Added GK 'Vanilla'", changes_missing)
+        self.assertEqual(record_missing["generic_keywords"], ["Vanilla"])
+        self.assertIn("Added Generic Keyword 'Vanilla'", changes_missing)
 
-        # 'gk' is None
-        record_none = {"gk": None}
+        # 'generic_keywords' is None
+        record_none = {"generic_keywords": None}
         changes_none = apply_actions(rule, record_none)
-        self.assertEqual(record_none["gk"], ["Vanilla"])
-        self.assertIn("Added GK 'Vanilla'", changes_none)
+        self.assertEqual(record_none["generic_keywords"], ["Vanilla"])
+        self.assertIn("Added Generic Keyword 'Vanilla'", changes_none)
 
-    def test_remove_gk(self):
-        rule = self._create_rule([{"action_type": "remove_gk", "value": "Vanilla"}])
+    def test_remove_generic_keyword(self):
+        rule = self._create_rule([{"action_type": "remove_generic_keyword", "value": "Vanilla"}])
 
         # Normal list containing item
-        record = {"gk": ["Dairy", "Vanilla", "Tub"]}
+        record = {"generic_keywords": ["Dairy", "Vanilla", "Tub"]}
         changes = apply_actions(rule, record)
-        self.assertEqual(record["gk"], ["Dairy", "Tub"])
-        self.assertIn("Removed GK 'Vanilla'", changes)
+        self.assertEqual(record["generic_keywords"], ["Dairy", "Tub"])
+        self.assertIn("Removed Generic Keyword 'Vanilla'", changes)
 
         # Item not in list is a no-op
         changes_noop = apply_actions(rule, record)
-        self.assertEqual(record["gk"], ["Dairy", "Tub"])
+        self.assertEqual(record["generic_keywords"], ["Dairy", "Tub"])
         self.assertEqual(changes_noop, "")
 
-        # 'gk' is None
-        record_none = {"gk": None}
+        # 'generic_keywords' is None
+        record_none = {"generic_keywords": None}
         changes_none = apply_actions(rule, record_none)
         self.assertEqual(changes_none, "")
 
@@ -91,20 +91,20 @@ class TestRulesActions(unittest.TestCase):
     def test_compound_actions(self):
         rule = self._create_rule(
             [
-                {"action_type": "set_bt", "value": "Ice Cream Tub"},
-                {"action_type": "add_gk", "value": "Dessert"},
+                {"action_type": "set_basic_type", "value": "Ice Cream Tub"},
+                {"action_type": "add_generic_keyword", "value": "Dessert"},
                 {"action_type": "set_region", "value": "Colombo"},
             ]
         )
-        record = {"bt": "Cone", "gk": ["Dairy"], "region": "Kandy"}
+        record = {"basic_type": "Cone", "generic_keywords": ["Dairy"], "region": "Kandy"}
         changes = apply_actions(rule, record)
 
-        self.assertEqual(record["bt"], "Ice Cream Tub")
-        self.assertEqual(record["gk"], ["Dairy", "Dessert"])
+        self.assertEqual(record["basic_type"], "Ice Cream Tub")
+        self.assertEqual(record["generic_keywords"], ["Dairy", "Dessert"])
         self.assertEqual(record["region"], "Colombo")
         self.assertEqual(
             changes,
-            "BT changed to 'Ice Cream Tub'; Added GK 'Dessert'; Region changed to 'Colombo'",
+            "Basic Type changed to 'Ice Cream Tub'; Added Generic Keyword 'Dessert'; Region changed to 'Colombo'",
         )
 
 
@@ -127,7 +127,7 @@ class TestRulesEngineOrchestrator(unittest.TestCase):
             r.rule_id = rid
             r.description = f"Desc for {rid}"
             r.reasoning = f"Reason for {rid}"
-            r.actions = [{"action_type": "set_bt", "value": rid}]
+            r.actions = [{"action_type": "set_basic_type", "value": rid}]
             return r
 
         mock_get_rules.return_value = [make_rule(rid) for rid in rule_ids_in_order]
@@ -144,10 +144,10 @@ class TestRulesEngineOrchestrator(unittest.TestCase):
     @patch("engine.pipelines.rules_evaluation_pipeline.evaluate_conditions")
     def test_rules_applied_provenance_and_preservation(self, mock_eval, mock_get_rules):
         r1 = MagicMock(spec=Rule)
-        r1.rule_id = "R_BT_01"
+        r1.rule_id = "R_BASIC_TYPE_01"
         r1.description = "Override Cone to Tub"
         r1.reasoning = "Catalog standard"
-        r1.actions = [{"action_type": "set_bt", "value": "Tub"}]
+        r1.actions = [{"action_type": "set_basic_type", "value": "Tub"}]
 
         mock_get_rules.return_value = [r1]
         mock_eval.return_value = True
@@ -155,14 +155,14 @@ class TestRulesEngineOrchestrator(unittest.TestCase):
         existing_audit = [
             {"rule_id": "PREV_01", "description": "prior", "change": "none", "reasoning": "test"}
         ]
-        record = {"domain": "market", "bt": "Cone", "rules_applied": existing_audit}
+        record = {"domain": "market", "basic_type": "Cone", "rules_applied": existing_audit}
 
         result = run_rules_engine(record)
-        self.assertEqual(result["bt"], "Tub")
+        self.assertEqual(result["basic_type"], "Tub")
         self.assertEqual(len(result["rules_applied"]), 2)
         self.assertEqual(result["rules_applied"][0]["rule_id"], "PREV_01")
-        self.assertEqual(result["rules_applied"][1]["rule_id"], "R_BT_01")
-        self.assertEqual(result["rules_applied"][1]["change"], "BT changed to 'Tub'")
+        self.assertEqual(result["rules_applied"][1]["rule_id"], "R_BASIC_TYPE_01")
+        self.assertEqual(result["rules_applied"][1]["change"], "Basic Type changed to 'Tub'")
 
 
 if __name__ == "__main__":

@@ -26,39 +26,39 @@ def apply_actions(rule, record: dict) -> str:
         val = action["value"]
 
         try:
-            if atype == "set_bt":
-                old_bt = record.get("bt")
-                if old_bt != val:
-                    record["bt"] = val
-                    changes.append(f"BT changed to '{val}'")
+            if atype == "set_basic_type":
+                old_basic_type = record.get("basic_type")
+                if old_basic_type != val:
+                    record["basic_type"] = val
+                    changes.append(f"Basic Type changed to '{val}'")
 
-            elif atype == "add_gk":
-                raw_gk = record.get("gk")
-                gk_list = (
-                    list(raw_gk)
-                    if isinstance(raw_gk, (list, set, tuple))
-                    else ([] if raw_gk is None else [raw_gk])
+            elif atype == "add_generic_keyword":
+                raw_generic_keywords = record.get("generic_keywords")
+                generic_keywords_list = (
+                    list(raw_generic_keywords)
+                    if isinstance(raw_generic_keywords, (list, set, tuple))
+                    else ([] if raw_generic_keywords is None else [raw_generic_keywords])
                 )
-                if val not in gk_list:
-                    gk_list.append(val)
-                    record["gk"] = gk_list
-                    changes.append(f"Added GK '{val}'")
-                elif "gk" not in record or record["gk"] is None:
-                    record["gk"] = gk_list
+                if val not in generic_keywords_list:
+                    generic_keywords_list.append(val)
+                    record["generic_keywords"] = generic_keywords_list
+                    changes.append(f"Added Generic Keyword '{val}'")
+                elif "generic_keywords" not in record or record["generic_keywords"] is None:
+                    record["generic_keywords"] = generic_keywords_list
 
-            elif atype == "remove_gk":
-                raw_gk = record.get("gk")
-                gk_list = (
-                    list(raw_gk)
-                    if isinstance(raw_gk, (list, set, tuple))
-                    else ([] if raw_gk is None else [raw_gk])
+            elif atype == "remove_generic_keyword":
+                raw_generic_keywords = record.get("generic_keywords")
+                generic_keywords_list = (
+                    list(raw_generic_keywords)
+                    if isinstance(raw_generic_keywords, (list, set, tuple))
+                    else ([] if raw_generic_keywords is None else [raw_generic_keywords])
                 )
-                if val in gk_list:
-                    gk_list.remove(val)
-                    record["gk"] = gk_list
-                    changes.append(f"Removed GK '{val}'")
-                elif "gk" not in record or record["gk"] is None:
-                    record["gk"] = gk_list
+                if val in generic_keywords_list:
+                    generic_keywords_list.remove(val)
+                    record["generic_keywords"] = generic_keywords_list
+                    changes.append(f"Removed Generic Keyword '{val}'")
+                elif "generic_keywords" not in record or record["generic_keywords"] is None:
+                    record["generic_keywords"] = generic_keywords_list
 
             elif atype == "set_region":
                 old_reg = record.get("region")
@@ -161,13 +161,13 @@ def _evaluate_single_condition(cond: dict, record: dict) -> bool:
         sku = str(record.get("sku_name", "")).lower()
         result = val.lower() in sku
 
-    elif ctype == "bt_is":
-        bt = str(record.get("bt") or "").lower()
-        result = bt == val.lower()
+    elif ctype == "basic_type_is":
+        basic_type = str(record.get("basic_type") or "").lower()
+        result = basic_type == val.lower()
 
-    elif ctype == "gk_contains":
-        gks = [str(g).lower() for g in record.get("gk", [])]
-        result = val.lower() in gks
+    elif ctype == "generic_keywords_contains":
+        generic_keywords = [str(g).lower() for g in record.get("generic_keywords", [])]
+        result = val.lower() in generic_keywords
 
     elif ctype == "category_contains":
         cat = str(record.get("category") or "").lower()
@@ -332,8 +332,8 @@ def run_rules_engine(record: dict) -> dict:
 def rerun_rules_for_sku(
     sku_name: str,
     domain: str,
-    bt: str,
-    gk_csv: str,
+    basic_type: str,
+    generic_keywords_csv: str,
     region: str,
     category: str,
     price: float,
@@ -343,12 +343,14 @@ def rerun_rules_for_sku(
     reasoning: str,
 ) -> dict[str, str]:
     """Re-evaluates active rules for one SKU record and returns formatted tag fields."""
-    gk_list = [x.strip() for x in (gk_csv or "").split(",") if x.strip()]
+    generic_keywords_list = [
+        x.strip() for x in (generic_keywords_csv or "").split(",") if x.strip()
+    ]
     record = {
         "sku_name": sku_name,
         "domain": domain,
-        "bt": bt,
-        "gk": gk_list,
+        "basic_type": basic_type,
+        "generic_keywords": generic_keywords_list,
         "region": region if domain == "food" else None,
         "category": category if domain == "market" else None,
         "price": price,
@@ -360,10 +362,11 @@ def rerun_rules_for_sku(
     }
     aug_record = run_rules_engine(record)
     rules_applied = aug_record.get("rules_applied", [])
+    third_tag = aug_record.get("region") if domain == "food" else aug_record.get("category")
     return {
-        "suggested_bt": str(aug_record.get("bt") or ""),
-        "suggested_gk": ", ".join(aug_record.get("gk", [])),
-        "suggested_region": str(aug_record.get("region") or aug_record.get("category") or ""),
+        "suggested_basic_type": str(aug_record.get("basic_type") or ""),
+        "suggested_generic_keywords": ", ".join(aug_record.get("generic_keywords", [])),
+        "suggested_region": str(third_tag or ""),
         "rules_applied": json.dumps(rules_applied) if rules_applied else "",
     }
 

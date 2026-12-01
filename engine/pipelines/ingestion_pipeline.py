@@ -17,6 +17,7 @@ from engine.core import config
 from engine.preprocessing.text_normalizer import (
     extract_weight_feature,
     normalize_sku_text,
+    slugify_uid_base,
     standardize_sku_units,
     strip_weight_tokens,
 )
@@ -122,8 +123,8 @@ class DataIngestion:
             "brands_or_flavors": "Food_Flavors"
             if domain == config.DOMAIN_FOOD
             else "Market_Brands",
-            "gk": f"{domain_suffix}_GK",
-            "bt": f"{domain_suffix}_BT",
+            "generic_keywords": f"{domain_suffix}_GK",
+            "basic_type": f"{domain_suffix}_BT",
             third_tag_key: f"{domain_suffix}_{third_tag_sheet}",
         }
 
@@ -181,7 +182,7 @@ class DataIngestion:
 
         for d in domains:
             domain_suffix = "Food" if d == config.DOMAIN_FOOD else "Market"
-            map_name = f"Classifier_BT_GK_Map_{domain_suffix}"
+            map_name = f"Classifier_Basic_Type_Generic_Keywords_Map_{domain_suffix}"
             cat_name = (
                 config.FOOD_CATALOG_SHEET
                 if d == config.DOMAIN_FOOD
@@ -193,26 +194,24 @@ class DataIngestion:
             if cat_path.exists():
                 try:
                     cat_df = pd.read_csv(cat_path, dtype=str)
-                    col_bt = next(
-                        (
-                            c
-                            for c in cat_df.columns
-                            if c.strip().lower() in ("basictype", "basic type")
-                        ),
-                        None,
+                    col_map = (
+                        config.CATALOG_COL_MAP_FOOD
+                        if d == config.DOMAIN_FOOD
+                        else config.CATALOG_COL_MAP_MARKET
                     )
-                    col_gk = next(
-                        (
-                            c
-                            for c in cat_df.columns
-                            if c.strip().lower() in ("generickeywords", "generic keywords")
-                        ),
-                        None,
+                    cat_df = cat_df.rename(
+                        columns={
+                            k: v
+                            for k, v in col_map.items()
+                            if k in cat_df.columns and v not in cat_df.columns
+                        }
                     )
-                    if col_bt and col_gk:
-                        pairs = cat_df[[col_bt, col_gk]].dropna().drop_duplicates()
+                    if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
+                        pairs = (
+                            cat_df[["basic_type", "generic_keywords"]].dropna().drop_duplicates()
+                        )
                         grouped = (
-                            pairs.groupby(col_bt)[col_gk]
+                            pairs.groupby("basic_type")["generic_keywords"]
                             .apply(
                                 lambda x: ", ".join(
                                     [k.strip() for k in x.unique() if str(k).strip()]
@@ -220,15 +219,15 @@ class DataIngestion:
                             )
                             .reset_index()
                         )
-                        grouped.columns = ["basictype", "generic keywords"]
+                        grouped.columns = ["basic_type", "generic_keywords"]
                         grouped.to_csv(map_path, index=False, encoding="utf-8")
                         staged_files[map_name] = str(map_path)
                         logger.info(
-                            f"[STAGE] ✓ Built on-the-fly BT→GK map for '{d.upper()}' ({len(grouped)} entries)."
+                            f"[STAGE] ✓ Built on-the-fly Basic Type -> Generic Keywords map for '{d.upper()}' ({len(grouped)} entries)."
                         )
                 except Exception as gen_err:
                     logger.warning(
-                        f"[STAGE] Could not generate on-the-fly BT-GK map for '{d}': {gen_err}"
+                        f"[STAGE] Could not generate on-the-fly Basic Type - Generic Keywords map for '{d}': {gen_err}"
                     )
 
         manifest_path = Path(config.STAGING_DIR) / "staging_manifest.json"
@@ -253,14 +252,12 @@ class DataIngestion:
         os.makedirs(config.STAGING_DIR, exist_ok=True)
         staged_files: dict[str, Any] = {}
 
-        xl = pd.ExcelFile(excel_path)
-        sheet_names = xl.sheet_names
+        sheets = pd.read_excel(excel_path, sheet_name=None)
         logger.info(
-            f"[STAGE] Extracting {len(sheet_names)} sheets from '{excel_path}' into {config.STAGING_DIR}..."
+            f"[STAGE] Extracting {len(sheets)} sheets from '{excel_path}' into {config.STAGING_DIR}..."
         )
 
-        for name in sheet_names:
-            df = xl.parse(name)
+        for name, df in sheets.items():
             staged_path = DataIngestion._get_staged_path(name)
             df.to_csv(staged_path, index=False, encoding="utf-8")
             staged_files[name] = staged_path
@@ -276,29 +273,37 @@ class DataIngestion:
 
         for domain in domains:
             domain_suffix = "Food" if domain == config.DOMAIN_FOOD else "Market"
-            map_name = f"Classifier_BT_GK_Map_{domain_suffix}"
-            if map_name not in sheet_names:
+            map_name = f"Classifier_Basic_Type_Generic_Keywords_Map_{domain_suffix}"
+            if map_name not in sheets:
                 cat_sheet = (
                     config.FOOD_CATALOG_SHEET
                     if domain == config.DOMAIN_FOOD
                     else config.MARKET_CATALOG_SHEET
                 )
-                if cat_sheet in sheet_names:
-                    cat_df = xl.parse(cat_sheet)
-                    col_bt = "BasicType" if "BasicType" in cat_df.columns else "basictype"
-                    col_gk = (
-                        "GenericKeywords"
-                        if "GenericKeywords" in cat_df.columns
-                        else "Generic keywords"
+                if cat_sheet in sheets:
+                    cat_df = sheets[cat_sheet]
+                    col_map = (
+                        config.CATALOG_COL_MAP_FOOD
+                        if domain == config.DOMAIN_FOOD
+                        else config.CATALOG_COL_MAP_MARKET
                     )
-                    if col_bt in cat_df.columns and col_gk in cat_df.columns:
-                        pairs = cat_df[[col_bt, col_gk]].dropna().drop_duplicates()
+                    cat_df = cat_df.rename(
+                        columns={
+                            k: v
+                            for k, v in col_map.items()
+                            if k in cat_df.columns and v not in cat_df.columns
+                        }
+                    )
+                    if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
+                        pairs = (
+                            cat_df[["basic_type", "generic_keywords"]].dropna().drop_duplicates()
+                        )
                         grouped = (
-                            pairs.groupby(col_bt)[col_gk]
+                            pairs.groupby("basic_type")["generic_keywords"]
                             .apply(lambda x: ", ".join(x.unique()))
                             .reset_index()
                         )
-                        grouped.columns = ["basictype", "generic keywords"]
+                        grouped.columns = ["basic_type", "generic_keywords"]
                         map_path = DataIngestion._get_staged_path(map_name)
                         grouped.to_csv(map_path, index=False, encoding="utf-8")
                         staged_files[map_name] = map_path
@@ -454,35 +459,65 @@ class DataIngestion:
             else config.CATALOG_COL_MAP_MARKET
         )
         catalog_pl = catalog_pl.rename(
-            {k: v for k, v in col_map.items() if k in catalog_pl.columns}
+            {
+                k: v
+                for k, v in col_map.items()
+                if k in catalog_pl.columns and v not in catalog_pl.columns
+            }
         )
+        drop_cols = [
+            c
+            for c in ("Merchant", "merchant", "entities", "entities_json")
+            if c in catalog_pl.columns
+        ]
+        if drop_cols:
+            catalog_pl = catalog_pl.drop(drop_cols)
 
-        if "Name" in catalog_pl.columns:
+        if "name" in catalog_pl.columns:
             catalog_pl = catalog_pl.filter(
-                (pl.col("Name").is_not_null())
-                & (pl.col("Name").str.strip_chars() != "")
-                & (pl.col("Name").str.to_lowercase() != "nan")
-                & (pl.col("Name").str.to_lowercase() != "none")
+                (pl.col("name").is_not_null())
+                & (pl.col("name").str.strip_chars() != "")
+                & (pl.col("name").str.to_lowercase() != "nan")
+                & (pl.col("name").str.to_lowercase() != "none")
             )
 
         brands_pl = pl.read_csv(brands_text.encode("utf-8"), ignore_errors=True)
         brands_pl = brands_pl.select([c for c in brands_pl.columns if not c.startswith("Unnamed")])
+        brands_pl = brands_pl.rename(
+            {
+                k: v
+                for k, v in config.BRANDS_COL_MAP.items()
+                if k in brands_pl.columns and v not in brands_pl.columns
+            }
+        )
 
-        brand_col = "Flavor Name" if domain == config.DOMAIN_FOOD else "Brand Name"
-        if brand_col in brands_pl.columns:
+        if "name" in brands_pl.columns:
             brands_pl = brands_pl.filter(
-                (pl.col(brand_col).is_not_null())
-                & (pl.col(brand_col).str.strip_chars() != "")
-                & (pl.col(brand_col).str.to_lowercase() != "nan")
-                & (pl.col(brand_col).str.to_lowercase() != "none")
+                (pl.col("name").is_not_null())
+                & (pl.col("name").str.strip_chars() != "")
+                & (pl.col("name").str.to_lowercase() != "nan")
+                & (pl.col("name").str.to_lowercase() != "none")
             )
 
         cat_df = catalog_pl.to_pandas()
         brands_df = brands_pl.to_pandas()
 
-        raw_names = cat_df["Name"].fillna("").astype(str).str.strip().str.lower()
-        occ_counts = raw_names.groupby(raw_names).cumcount() + 1
-        cat_df["db_uid"] = raw_names + "#occ_" + occ_counts.astype(str)
+        for col in (
+            "description",
+            "seller_category",
+            "brand",
+            "flavor",
+            "category",
+            "region",
+            "basic_type",
+            "generic_keywords",
+        ):
+            if col not in cat_df.columns:
+                cat_df[col] = ""
+
+        slugs = cat_df["name"].fillna("").astype(str).map(slugify_uid_base)
+        occ_counts = slugs.groupby(slugs).cumcount() + 1
+        cat_df["db_uid"] = slugs + "#occ_" + occ_counts.astype(str)
 
         clean_texts = []
         clean_no_weights = []
@@ -490,7 +525,7 @@ class DataIngestion:
         token_counts = []
         hashes = []
         for row in cat_df.to_dict(orient="records"):
-            name_val = str(row.get("Name", "") or "")
+            name_val = str(row.get("name", "") or "")
             ct = normalize_sku_text(standardize_sku_units(name_val))
             clean_texts.append(ct)
             clean_no_weights.append(strip_weight_tokens(ct))
@@ -503,35 +538,22 @@ class DataIngestion:
         cat_df["weight_val"] = weights
         cat_df["token_count"] = token_counts
         cat_df["row_hash"] = hashes
-        if "Price" in cat_df.columns:
-            cat_df["price"] = cat_df["Price"].apply(clean_price_value)
-
-        if domain == config.DOMAIN_MARKET:
-            cat_df = cat_df.rename(columns={"brand": "Brand"})
-        else:
-            cat_df = cat_df.rename(columns={"flavor": "Flavor"})
-
-        brands_df = brands_df.rename(
-            columns={
-                "name": "Flavor Name" if domain == config.DOMAIN_FOOD else "Brand Name",
-                "aliases": "Aliases",
-                "is_weak": "Is_Weak",
-                "is_meat": "Is_Meat",
-                "is_vegetable": "Is_Vegetable",
-                "is_seafood": "Is_Seafood",
-            }
+        cat_df["price"] = (
+            cat_df["price"].apply(clean_price_value) if "price" in cat_df.columns else None
         )
 
         def _parse_bool_flag(val) -> bool:
+            if val is None or pd.isna(val):
+                return False
             if isinstance(val, bool):
                 return val
             if isinstance(val, (int, float)):
-                return False if pd.isna(val) else bool(val)
+                return bool(val)
             return str(val).strip().lower() in ("true", "1", "1.0", "yes", "y")
 
-        for col in ["Is_Weak", "Is_Meat", "Is_Vegetable", "Is_Seafood"]:
+        for col in ["is_weak", "is_meat", "is_vegetable", "is_seafood"]:
             if col in brands_df.columns and not pd.api.types.is_bool_dtype(brands_df[col]):
-                brands_df[col] = brands_df[col].fillna(False).map(_parse_bool_flag).astype(bool)
+                brands_df[col] = brands_df[col].map(_parse_bool_flag).astype(bool)
 
         DataIngestion._catalog_mem_cache[domain] = cat_df
         DataIngestion._brands_mem_cache[domain] = brands_df
@@ -544,8 +566,6 @@ class DataIngestion:
             brands_cache_path = cache_dir / f"{domain}_brands_mmap.feather"
 
             cat_df_feather = cat_df.copy()
-            if "entities" in cat_df_feather.columns:
-                cat_df_feather = cat_df_feather.drop(columns=["entities"])
             if "weight_val" in cat_df_feather.columns:
                 cat_df_feather["weight_val"] = cat_df_feather["weight_val"].astype(str)
 
@@ -580,8 +600,8 @@ class DataIngestion:
         third_tag_sheet = "Region" if domain == config.DOMAIN_FOOD else "Category"
         domain_suffix = "Food" if domain == config.DOMAIN_FOOD else "Market"
         sheets_to_load = {
-            "gk": f"{domain_suffix}_GK",
-            "bt": f"{domain_suffix}_BT",
+            "generic_keywords": f"{domain_suffix}_GK",
+            "basic_type": f"{domain_suffix}_BT",
             third_tag_key: f"{domain_suffix}_{third_tag_sheet}",
         }
 
@@ -613,68 +633,62 @@ class DataIngestion:
         return dicts
 
     @staticmethod
-    def build_bt_gk_map_from_catalog(
+    def build_basic_type_generic_keywords_map_from_catalog(
         domain: str = config.DOMAIN_MARKET,
         cat_df: pd.DataFrame | None = None,
     ) -> dict[str, list[str]]:
-        """Builds the BT->GK map on the fly from catalog DataFrame purely in-memory."""
+        """Builds the basic_type->generic_keywords map on the fly from catalog DataFrame purely in-memory."""
         from collections import defaultdict
 
         if cat_df is None or cat_df.empty:
             cat_df, _ = DataIngestion.load_catalog(config.GOOGLE_SHEET_ID, domain=domain)
 
         grouped = defaultdict(set)
-        col_bt = next(
-            (c for c in cat_df.columns if c.strip().lower() in ("basictype", "basic type")),
-            None,
-        )
-        col_gk = next(
-            (
-                c
-                for c in cat_df.columns
-                if c.strip().lower() in ("generickeywords", "generic keywords", "generic_keywords")
-            ),
-            None,
-        )
-        if col_bt and col_gk:
-            bt_list = cat_df[col_bt].tolist()
-            gk_list = cat_df[col_gk].tolist()
-            for raw_bt, raw_gk in zip(bt_list, gk_list):
-                bt_clean = str(raw_bt or "").strip()
-                gk_str = str(raw_gk or "").strip()
+        if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
+            basic_type_list = cat_df["basic_type"].tolist()
+            generic_keywords_list = cat_df["generic_keywords"].tolist()
+            for raw_basic_type, raw_generic_keywords in zip(
+                basic_type_list, generic_keywords_list
+            ):
+                basic_type_clean = str(raw_basic_type or "").strip()
+                generic_keywords_str = str(raw_generic_keywords or "").strip()
                 if (
-                    not bt_clean
-                    or not gk_str
-                    or bt_clean.lower() in ("nan", "none")
-                    or gk_str.lower() in ("nan", "none")
+                    not basic_type_clean
+                    or not generic_keywords_str
+                    or basic_type_clean.lower() in ("nan", "none")
+                    or generic_keywords_str.lower() in ("nan", "none")
                 ):
                     continue
-                for k in gk_str.split(","):
-                    k_clean = k.strip()
-                    if k_clean and k_clean.lower() != "nan":
-                        grouped[bt_clean].add(k_clean)
+                for kw in generic_keywords_str.split(","):
+                    kw_clean = kw.strip()
+                    if kw_clean and kw_clean.lower() != "nan":
+                        grouped[basic_type_clean].add(kw_clean)
 
-        return {bt: sorted(gks) for bt, gks in grouped.items()}
+        return {basic_type: sorted(kws) for basic_type, kws in grouped.items()}
 
     @staticmethod
-    def load_bt_gk_map_from_sheets(
+    def load_basic_type_generic_keywords_map_from_sheets(
         sheet_id: str | None = None,
         domain: str = config.DOMAIN_MARKET,
         force_fetch: bool = False,
         cat_df: pd.DataFrame | None = None,
     ) -> dict[str, list[str]]:
-        """Loads or builds BT-GK map in memory."""
-        cache_path = Path(config.CACHE_DIR) / f"{domain}_bt_gk_cache.pkl"
+        """Loads or builds basic_type-generic_keywords map in memory."""
+        cache_path = Path(config.CACHE_DIR) / f"{domain}_basic_type_generic_keywords_cache.pkl"
         if not force_fetch and cache_path.exists():
             try:
                 import joblib
 
                 cache_data = joblib.load(cache_path)
-                if isinstance(cache_data, dict) and "bt_gk_map" in cache_data:
-                    return cache_data["bt_gk_map"]
+                if isinstance(cache_data, dict) and "basic_type_generic_keywords_map" in cache_data:
+                    return cache_data["basic_type_generic_keywords_map"]
                 if isinstance(cache_data, dict):
                     return cache_data
             except Exception as e:
-                logger.warning(f"[LOAD] Failed to read BT-GK pickle cache: {e}")
+                logger.warning(
+                    f"[LOAD] Failed to read basic_type-generic_keywords pickle cache: {e}"
+                )
 
-        return DataIngestion.build_bt_gk_map_from_catalog(domain=domain, cat_df=cat_df)
+        return DataIngestion.build_basic_type_generic_keywords_map_from_catalog(
+            domain=domain, cat_df=cat_df
+        )

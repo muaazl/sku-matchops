@@ -43,7 +43,10 @@ def fetch_catalog_summary_counts(domain: str) -> dict[str, Any]:
         )
         map_count = (
             conn.execute(
-                text("SELECT COUNT(*) FROM bt_gk_map WHERE domain = :domain"), params
+                text(
+                    "SELECT COUNT(*) FROM basic_type_generic_keywords_map WHERE domain = :domain"
+                ),
+                params,
             ).scalar()
             or 0
         )
@@ -51,7 +54,7 @@ def fetch_catalog_summary_counts(domain: str) -> dict[str, Any]:
         "catalog": int(cat_count),
         "dict_counts": dict_counts,
         "brands": int(brand_count),
-        "bt_gk_map": int(map_count),
+        "basic_type_generic_keywords_map": int(map_count),
     }
 
 
@@ -67,9 +70,9 @@ def search_catalog_items(
     max_price: float | None = None,
     region: str | None = None,
     category: str | None = None,
-    gk_contains: str | None = None,
+    generic_keywords_contains: str | None = None,
     brand: str | None = None,
-    basictype: str | None = None,
+    basic_type: str | None = None,
 ) -> tuple[int, list[tuple]]:
     """Runs pg_trgm + ILIKE filtered search against `catalog_items`."""
     where_clauses = ["domain = :domain"]
@@ -82,8 +85,8 @@ def search_catalog_items(
             "("
             "name ILIKE :q_like OR description ILIKE :q_like "
             "OR name % :raw_q OR description % :raw_q "
-            "OR basictype ILIKE :q_like OR generic_keywords ILIKE :q_like "
-            "OR brand ILIKE :q_like OR flavor ILIKE :q_like"
+            "OR basic_type ILIKE :q_like OR generic_keywords ILIKE :q_like "
+            "OR brand ILIKE :q_like OR flavor ILIKE :q_like OR seller_category ILIKE :q_like"
             ")"
         )
     if min_price is not None:
@@ -98,18 +101,20 @@ def search_catalog_items(
     if category:
         where_clauses.append("category ILIKE :category")
         params["category"] = f"%{category.strip()}%"
-    if gk_contains:
-        for idx, term in enumerate(t.strip() for t in gk_contains.split(",") if t.strip()):
-            key = f"gk_{idx}"
+    if generic_keywords_contains:
+        for idx, term in enumerate(
+            t.strip() for t in generic_keywords_contains.split(",") if t.strip()
+        ):
+            key = f"generic_keyword_{idx}"
             where_clauses.append(f"generic_keywords ILIKE :{key}")
             params[key] = f"%{term}%"
     if brand:
         col = "flavor" if domain == "food" else "brand"
         where_clauses.append(f"{col} ILIKE :brand")
         params["brand"] = f"%{brand.strip()}%"
-    if basictype:
-        where_clauses.append("basictype ILIKE :basictype")
-        params["basictype"] = f"%{basictype.strip()}%"
+    if basic_type:
+        where_clauses.append("basic_type ILIKE :basic_type")
+        params["basic_type"] = f"%{basic_type.strip()}%"
 
     where_str = " WHERE " + " AND ".join(where_clauses)
     sort_map = {
@@ -117,13 +122,12 @@ def search_catalog_items(
         "price": "price",
         "brand": "brand",
         "flavor": "flavor",
-        "basictype": "basictype",
-        "bt": "basictype",
+        "basic_type": "basic_type",
         "generic_keywords": "generic_keywords",
-        "gk": "generic_keywords",
         "category": "category",
         "region": "region",
         "description": "description",
+        "seller_category": "seller_category",
     }
     order_dir = "DESC" if sort_order.lower() == "desc" else "ASC"
     col_target = sort_map.get(sort_by) if sort_by else None
@@ -146,7 +150,7 @@ def search_catalog_items(
         rows = conn.execute(
             text(
                 f"""
-                SELECT id, name, brand, flavor, basictype, generic_keywords, price, category, region, description
+                SELECT id, db_uid, name, brand, flavor, basic_type, generic_keywords, price, category, region, description, seller_category
                 FROM catalog_items
                 {where_str}
                 ORDER BY {order_by_sql}
@@ -258,7 +262,7 @@ def search_brand_flavors(
     return total, rows
 
 
-def search_bt_gk_mappings(
+def search_basic_type_generic_keywords_mappings(
     *,
     domain: str,
     raw_q: str,
@@ -267,35 +271,38 @@ def search_bt_gk_mappings(
     sort_by: str | None = None,
     sort_order: str = "asc",
 ) -> tuple[int, list[tuple]]:
-    """Searches `bt_gk_map` entries using pg_trgm + ILIKE."""
+    """Searches `basic_type_generic_keywords_map` entries using pg_trgm + ILIKE."""
     params: dict[str, Any] = {"domain": domain, "limit": limit, "offset": offset}
     where_clauses = ["domain = :domain"]
     if raw_q:
         params["q_like"] = f"%{raw_q}%"
         params["raw_q"] = raw_q
         where_clauses.append(
-            "(basictype ILIKE :q_like OR generic_keywords ILIKE :q_like OR basictype % :raw_q)"
+            "(basic_type ILIKE :q_like OR generic_keywords ILIKE :q_like OR basic_type % :raw_q)"
         )
 
     where_str = " WHERE " + " AND ".join(where_clauses)
-    if sort_by in ("name", "bt"):
-        order_by = f"basictype {'DESC' if sort_order.lower() == 'desc' else 'ASC'}"
-    elif sort_by == "gk_count":
-        order_by = f"gk_count {'DESC' if sort_order.lower() == 'desc' else 'ASC'}"
+    if sort_by in ("name", "basic_type"):
+        order_by = f"basic_type {'DESC' if sort_order.lower() == 'desc' else 'ASC'}"
+    elif sort_by == "generic_keywords_count":
+        order_by = f"generic_keywords_count {'DESC' if sort_order.lower() == 'desc' else 'ASC'}"
     elif raw_q and not sort_by:
-        order_by = "similarity(basictype, :raw_q) DESC, catalog_count DESC"
+        order_by = "similarity(basic_type, :raw_q) DESC, catalog_count DESC"
     else:
         order_by = f"catalog_count {'ASC' if sort_by and sort_order.lower() == 'asc' else 'DESC'}"
 
     conn = get_connection()
     try:
         total = int(
-            conn.execute(text(f"SELECT COUNT(*) FROM bt_gk_map{where_str}"), params).scalar() or 0
+            conn.execute(
+                text(f"SELECT COUNT(*) FROM basic_type_generic_keywords_map{where_str}"), params
+            ).scalar()
+            or 0
         )
         rows = conn.execute(
             text(
-                f"SELECT id, basictype, generic_keywords, gk_count, catalog_count "
-                f"FROM bt_gk_map{where_str} ORDER BY {order_by} LIMIT :limit OFFSET :offset"
+                f"SELECT id, basic_type, generic_keywords, generic_keywords_count, catalog_count "
+                f"FROM basic_type_generic_keywords_map{where_str} ORDER BY {order_by} LIMIT :limit OFFSET :offset"
             ),
             params,
         ).fetchall()
@@ -309,7 +316,8 @@ def fetch_catalog_items_for_diff(domain: str) -> pd.DataFrame:
     with get_connection() as conn:
         return pd.read_sql_query(
             text(
-                "SELECT id, domain, name, brand, flavor, generic_keywords, price, description, row_hash "
+                "SELECT id, db_uid, domain, name, description, seller_category, price, "
+                "basic_type, generic_keywords, category, region, brand, flavor, row_hash "
                 "FROM catalog_items WHERE domain = :domain"
             ),
             conn,
@@ -342,22 +350,25 @@ def fetch_classifier_dictionary_rows(domain: str) -> list[tuple[str, str]]:
         ).fetchall()
 
 
-def fetch_bt_gk_map_rows(domain: str) -> list[tuple[str, str]]:
-    """Queries `(basictype, generic_keywords)` rows from `bt_gk_map`."""
+def fetch_basic_type_generic_keywords_map_rows(domain: str) -> list[tuple[str, str]]:
+    """Queries `(basic_type, generic_keywords)` rows from `basic_type_generic_keywords_map`."""
     with get_connection() as conn:
         return conn.execute(
-            text("SELECT basictype, generic_keywords FROM bt_gk_map WHERE domain = :domain"),
+            text(
+                "SELECT basic_type, generic_keywords FROM basic_type_generic_keywords_map "
+                "WHERE domain = :domain"
+            ),
             {"domain": domain},
         ).fetchall()
 
 
 def fetch_catalog_tag_source_rows(domain: str) -> list[tuple[str, str]]:
-    """Queries non-null `(basictype, generic_keywords)` pairs from `catalog_items`."""
+    """Queries non-null `(basic_type, generic_keywords)` pairs from `catalog_items`."""
     with get_connection() as conn:
         return conn.execute(
             text(
-                "SELECT basictype, generic_keywords FROM catalog_items "
-                "WHERE domain = :domain AND basictype IS NOT NULL AND generic_keywords IS NOT NULL"
+                "SELECT basic_type, generic_keywords FROM catalog_items "
+                "WHERE domain = :domain AND basic_type IS NOT NULL AND generic_keywords IS NOT NULL"
             ),
             {"domain": domain},
         ).fetchall()
@@ -365,12 +376,12 @@ def fetch_catalog_tag_source_rows(domain: str) -> list[tuple[str, str]]:
 
 def fetch_catalog_and_brand_hashes(
     domain: str,
-) -> tuple[list[tuple[int, str, str]], list[tuple[int, str, str]]]:
-    """Fetches existing `(id, name, row_hash)` rows for catalog items and brands in order."""
+) -> tuple[list[tuple[int, str, str, str]], list[tuple[int, str, str]]]:
+    """Fetches existing `(id, db_uid, name, row_hash)` rows for catalog items and brands in order."""
     with get_connection() as conn:
         old_cat = conn.execute(
             text(
-                "SELECT id, name, row_hash FROM catalog_items WHERE domain = :domain ORDER BY id ASC"
+                "SELECT id, db_uid, name, row_hash FROM catalog_items WHERE domain = :domain ORDER BY id ASC"
             ),
             {"domain": domain},
         ).fetchall()
@@ -400,11 +411,13 @@ def apply_catalog_incremental_diff(
                 text(
                     """
                     INSERT INTO catalog_items (
-                        domain, name, brand, flavor, basictype, generic_keywords, price, category, region, description,
-                        clean_text, clean_no_weights, weight_val, token_count, row_hash
+                        db_uid, domain, name, description, seller_category, price, basic_type,
+                        generic_keywords, category, region, brand, flavor, clean_text,
+                        clean_no_weights, weight_val, token_count, row_hash
                     ) VALUES (
-                        :domain, :name, :brand, :flavor, :basictype, :generic_keywords, :price, :category, :region, :description,
-                        :clean_text, :clean_no_weights, :weight_val, :token_count, :row_hash
+                        :db_uid, :domain, :name, :description, :seller_category, :price, :basic_type,
+                        :generic_keywords, :category, :region, :brand, :flavor, :clean_text,
+                        :clean_no_weights, :weight_val, :token_count, :row_hash
                     )
                     """
                 ),
@@ -415,11 +428,12 @@ def apply_catalog_incremental_diff(
                 text(
                     """
                     UPDATE catalog_items
-                    SET name = :name, brand = :brand, flavor = :flavor, basictype = :basictype,
-                        generic_keywords = :generic_keywords, price = :price, category = :category,
-                        region = :region, description = :description, clean_text = :clean_text,
-                        clean_no_weights = :clean_no_weights, weight_val = :weight_val,
-                        token_count = :token_count, row_hash = :row_hash
+                    SET db_uid = :db_uid, name = :name, description = :description,
+                        seller_category = :seller_category, price = :price, basic_type = :basic_type,
+                        generic_keywords = :generic_keywords, category = :category,
+                        region = :region, brand = :brand, flavor = :flavor,
+                        clean_text = :clean_text, clean_no_weights = :clean_no_weights,
+                        weight_val = :weight_val, token_count = :token_count, row_hash = :row_hash
                     WHERE id = :id
                     """
                 ),
@@ -498,16 +512,20 @@ def replace_classifier_dictionaries(domain: str, dicts: dict[str, list[str]]) ->
         conn.close()
 
 
-def replace_bt_gk_mappings(domain: str, inserts: list[dict[str, Any]]) -> None:
-    """Replaces all `bt_gk_map` rows for `domain` atomically."""
+def replace_basic_type_generic_keywords_mappings(domain: str, inserts: list[dict[str, Any]]) -> None:
+    """Replaces all `basic_type_generic_keywords_map` rows for `domain` atomically."""
     conn = get_connection()
     try:
-        conn.execute(text("DELETE FROM bt_gk_map WHERE domain = :domain"), {"domain": domain})
+        conn.execute(
+            text("DELETE FROM basic_type_generic_keywords_map WHERE domain = :domain"),
+            {"domain": domain},
+        )
         if inserts:
             conn.execute(
                 text(
-                    "INSERT INTO bt_gk_map (domain, basictype, generic_keywords) "
-                    "VALUES (:domain, :bt, :gks)"
+                    "INSERT INTO basic_type_generic_keywords_map "
+                    "(domain, basic_type, generic_keywords) "
+                    "VALUES (:domain, :basic_type, :generic_keywords)"
                 ),
                 inserts,
             )
@@ -526,7 +544,7 @@ def fetch_catalog_frequency_source_rows(
     with get_connection() as conn:
         return conn.execute(
             text(
-                f"SELECT generic_keywords, basictype, {cat_col}, {brand_db_col} "
+                f"SELECT generic_keywords, basic_type, {cat_col}, {brand_db_col} "
                 f"FROM catalog_items WHERE domain = :domain"
             ),
             {"domain": domain},
@@ -535,8 +553,8 @@ def fetch_catalog_frequency_source_rows(
 
 def update_dictionary_catalog_counts(
     domain: str,
-    gk_counts: Counter,
-    bt_counts: Counter,
+    generic_keywords_counts: Counter,
+    basic_type_counts: Counter,
     cat_counts: Counter,
     brand_counts: Counter,
 ) -> None:
@@ -551,10 +569,10 @@ def update_dictionary_catalog_counts(
         dict_updates = []
         for row_id, tag_type, tag in dict_rows:
             t = tag.strip().lower()
-            if tag_type == "gk":
-                cnt = gk_counts.get(t, 0)
-            elif tag_type == "bt":
-                cnt = bt_counts.get(t, 0)
+            if tag_type == "generic_keywords":
+                cnt = generic_keywords_counts.get(t, 0)
+            elif tag_type == "basic_type":
+                cnt = basic_type_counts.get(t, 0)
             else:
                 cnt = cat_counts.get(t, 0)
             dict_updates.append({"cnt": cnt, "id": row_id})
@@ -578,21 +596,25 @@ def update_dictionary_catalog_counts(
             )
 
         map_rows = conn.execute(
-            text("SELECT id, basictype, generic_keywords FROM bt_gk_map WHERE domain = :domain"),
+            text(
+                "SELECT id, basic_type, generic_keywords "
+                "FROM basic_type_generic_keywords_map WHERE domain = :domain"
+            ),
             params,
         ).fetchall()
         map_updates = [
             {
-                "cat_cnt": bt_counts.get(bt.strip().lower(), 0),
-                "gk_cnt": len([k for k in str(gks).split(",") if k.strip()]),
+                "cat_cnt": basic_type_counts.get(basic_type.strip().lower(), 0),
+                "kw_cnt": len([k for k in str(generic_keywords_val).split(",") if k.strip()]),
                 "id": row_id,
             }
-            for row_id, bt, gks in map_rows
+            for row_id, basic_type, generic_keywords_val in map_rows
         ]
         if map_updates:
             conn.execute(
                 text(
-                    "UPDATE bt_gk_map SET catalog_count = :cat_cnt, gk_count = :gk_cnt WHERE id = :id"
+                    "UPDATE basic_type_generic_keywords_map "
+                    "SET catalog_count = :cat_cnt, generic_keywords_count = :kw_cnt WHERE id = :id"
                 ),
                 map_updates,
             )

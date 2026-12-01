@@ -13,8 +13,9 @@ from engine.core import config
 from engine.core.config import (
     ALPHA,
     AUTO_THRESHOLD,
+    COL_BASIC_TYPE,
     COL_DESCRIPTION,
-    COL_GK,
+    COL_GENERIC_KEYWORDS,
     COL_NAME,
     FUSION_METHOD,
     REVIEW_THRESHOLD,
@@ -117,20 +118,20 @@ class TaxonomyClassifier:
         self._get_logreg_model().price_scaler = value
 
     @property
-    def _bt_enc(self):
-        return self._get_logreg_model().bt_enc
+    def _basic_type_enc(self):
+        return self._get_logreg_model().basic_type_enc
 
-    @_bt_enc.setter
-    def _bt_enc(self, value) -> None:
-        self._get_logreg_model().bt_enc = value
+    @_basic_type_enc.setter
+    def _basic_type_enc(self, value) -> None:
+        self._get_logreg_model().basic_type_enc = value
 
     @property
-    def _bt_clf(self):
-        return self._get_logreg_model().bt_clf
+    def _basic_type_clf(self):
+        return self._get_logreg_model().basic_type_clf
 
-    @_bt_clf.setter
-    def _bt_clf(self, value) -> None:
-        self._get_logreg_model().bt_clf = value
+    @_basic_type_clf.setter
+    def _basic_type_clf(self, value) -> None:
+        self._get_logreg_model().basic_type_clf = value
 
     @property
     def _third_tag_enc(self):
@@ -149,20 +150,20 @@ class TaxonomyClassifier:
         self._get_logreg_model().third_tag_clf = value
 
     @property
-    def _gk_enc(self):
-        return self._get_logreg_model().gk_enc
+    def _generic_keywords_enc(self):
+        return self._get_logreg_model().generic_keywords_enc
 
-    @_gk_enc.setter
-    def _gk_enc(self, value) -> None:
-        self._get_logreg_model().gk_enc = value
+    @_generic_keywords_enc.setter
+    def _generic_keywords_enc(self, value) -> None:
+        self._get_logreg_model().generic_keywords_enc = value
 
     @property
-    def _gk_clf(self):
-        return self._get_logreg_model().gk_clf
+    def _generic_keywords_clf(self):
+        return self._get_logreg_model().generic_keywords_clf
 
-    @_gk_clf.setter
-    def _gk_clf(self, value) -> None:
-        self._get_logreg_model().gk_clf = value
+    @_generic_keywords_clf.setter
+    def _generic_keywords_clf(self, value) -> None:
+        self._get_logreg_model().generic_keywords_clf = value
 
     def __init__(
         self,
@@ -187,18 +188,22 @@ class TaxonomyClassifier:
 
         self._active_model = model
 
-        self.bt_descs = descriptions.get("bt_descriptions", {})
+        self.basic_type_descs = descriptions.get("basic_type_descriptions", {})
         self.third_tag_descs = descriptions.get("third_tag_descriptions", {})
         self.third_tag_overrides = descriptions.get("third_tag_overrides", {})
-        self.bt_to_gk_umbrella = descriptions.get("bt_to_gk_umbrella", {})
-        self.bt_gk_map = descriptions.get("bt_gk_map", {})
-
-        self.bt_labels = list(self.bt_descs.keys())
-        self.bt_embs_pure = self._embed_cached(
-            list(self.bt_descs.keys()), f"{domain}_classifier_bt_pure"
+        self.basic_type_to_generic_keywords_umbrella = descriptions.get(
+            "basic_type_to_generic_keywords_umbrella", {}
         )
-        self.bt_embs_desc = self._embed_cached(
-            list(self.bt_descs.values()), f"{domain}_classifier_bt_descs"
+        self.basic_type_generic_keywords_map = descriptions.get(
+            "basic_type_generic_keywords_map", {}
+        )
+
+        self.basic_type_labels = list(self.basic_type_descs.keys())
+        self.basic_type_embs_pure = self._embed_cached(
+            list(self.basic_type_descs.keys()), f"{domain}_classifier_basic_type_pure"
+        )
+        self.basic_type_embs_desc = self._embed_cached(
+            list(self.basic_type_descs.values()), f"{domain}_classifier_basic_type_descs"
         )
 
         self.third_tag_labels = list(self.third_tag_descs.keys())
@@ -209,8 +214,8 @@ class TaxonomyClassifier:
             list(self.third_tag_descs.values()), f"{domain}_classifier_third_tag_descs"
         )
 
-        self.bt_model = config.get_bt_model(domain)
-        if self.bt_model == "arcface":
+        self.basic_type_model = config.get_basic_type_model(domain)
+        if self.basic_type_model == "arcface":
             self._load_arcface_model()
 
         self._try_train(force_retrain=force_retrain)
@@ -382,16 +387,30 @@ class TaxonomyClassifier:
             current_hash = calculate_dataframe_hash(self.cat_df, domain=self.domain)
             logger.info(f"[TRAIN] Training classifier model for {self.domain}...")
 
-            df = self.cat_df.fillna("")
             target_col = get_third_tag_col(self.domain)
-            missing = {"Name", "basictype", target_col, COL_GK} - set(df.columns)
+            missing = {COL_NAME, COL_BASIC_TYPE, target_col, COL_GENERIC_KEYWORDS} - set(
+                self.cat_df.columns
+            )
             if missing:
                 logger.warning(f"[TRAIN] ⚠ Catalog missing columns: {missing} — using zero-shot")
                 return
 
-            df = df[df["basictype"].str.strip() != ""]
+            df = self.cat_df.copy()
+            col_cat = resolve_input_category_col(df.columns)
+            for text_col in (
+                COL_NAME,
+                COL_DESCRIPTION,
+                col_cat,
+                COL_BASIC_TYPE,
+                target_col,
+                COL_GENERIC_KEYWORDS,
+            ):
+                if text_col and text_col in df.columns:
+                    df[text_col] = df[text_col].astype("string").fillna("").astype(str)
+
+            df = df[df[COL_BASIC_TYPE].str.strip() != ""]
             df = df[df[target_col].str.strip() != ""]
-            df = df[df[COL_GK].str.strip() != ""]
+            df = df[df[COL_GENERIC_KEYWORDS].str.strip() != ""]
 
             if len(df) < 10:
                 logger.warning(
@@ -405,46 +424,50 @@ class TaxonomyClassifier:
                 if COL_DESCRIPTION in df.columns
                 else [""] * len(df)
             )
-            col_cat = resolve_input_category_col(df.columns)
             cats_list = df[col_cat].astype(str).str.strip().tolist() if col_cat else [""] * len(df)
 
             logger.info(f"[TRAIN] Training on {len(df)} labeled SKUs...")
             X = self._embed_weighted_sku_incremental(names_list, descs_list, cats_list)
 
-            prices_list = pd.to_numeric(df["Price"], errors="coerce").fillna(0.0).tolist()
+            prices_list = (
+                pd.to_numeric(df["price"], errors="coerce").fillna(0.0).tolist()
+                if "price" in df.columns
+                else [0.0] * len(df)
+            )
             scaled_prices = self._preprocess_prices(prices_list, is_training=True)
             X = np.hstack([X, scaled_prices])
 
-            bt_raw = df["basictype"].str.strip().tolist()
-            logreg.bt_enc = LabelEncoder().fit(bt_raw)
-            y_bt = logreg.bt_enc.transform(bt_raw)
+            basic_type_raw = df[COL_BASIC_TYPE].str.strip().tolist()
+            logreg.basic_type_enc = LabelEncoder().fit(basic_type_raw)
+            y_basic_type = logreg.basic_type_enc.transform(basic_type_raw)
 
             third_tag_raw = df[target_col].str.strip().tolist()
             logreg.third_tag_enc = LabelEncoder().fit(third_tag_raw)
             y_third_tag = logreg.third_tag_enc.transform(third_tag_raw)
 
-            gk_raw = [
-                [tag.strip() for tag in tags.split(",") if tag.strip()] for tags in df[COL_GK]
+            generic_keywords_raw = [
+                [tag.strip() for tag in tags.split(",") if tag.strip()]
+                for tags in df[COL_GENERIC_KEYWORDS]
             ]
-            logreg.gk_enc = MultiLabelBinarizer()
-            y_gk = logreg.gk_enc.fit_transform(gk_raw)
+            logreg.generic_keywords_enc = MultiLabelBinarizer()
+            y_generic_keywords = logreg.generic_keywords_enc.fit_transform(generic_keywords_raw)
 
             logreg.fit_classifiers(
                 X=X,
-                y_bt=y_bt,
+                y_basic_type=y_basic_type,
                 y_third_tag=y_third_tag,
-                y_gk=y_gk,
+                y_generic_keywords=y_generic_keywords,
                 domain=self.domain,
                 target_col=target_col,
                 old_models=old_models,
             )
 
-            n_bt = len(set(bt_raw))
+            n_basic_types = len(set(basic_type_raw))
             n_third_tag = len(set(third_tag_raw))
-            n_gk_tags = len(logreg.gk_enc.classes_)
+            n_generic_keyword_tags = len(logreg.generic_keywords_enc.classes_)
             logger.info(
                 f"[TRAIN] ✓ Trained — "
-                f"{len(df)} examples | {n_bt} BTs | {n_third_tag} {target_col.capitalize()}s | {n_gk_tags} GK tags"
+                f"{len(df)} examples | {n_basic_types} Basic Types | {n_third_tag} {target_col.capitalize()}s | {n_generic_keyword_tags} Generic Keyword tags"
             )
 
             logreg.save_cached_models(cache_file, config.EMBEDDING_MODEL)
@@ -470,69 +493,73 @@ class TaxonomyClassifier:
             )
 
     @property
-    def active_bt_model(self) -> str:
-        """Returns the active BasicType classification model identifier ('arcface' or 'logreg')."""
-        return getattr(self, "bt_model", "logreg")
+    def active_basic_type_model(self) -> str:
+        """Returns the active Basic Type classification model identifier ('arcface' or 'logreg')."""
+        return getattr(self, "basic_type_model", "logreg")
 
     def register_new_tag(self, tag: str, description: str = "") -> None:
         """Dynamically registers a newly introduced tag (with N_c = 0) into the classifier and router."""
         clean_tag = tag.strip()
         if not clean_tag:
             return
-        if clean_tag not in self.bt_labels:
-            self.bt_labels.append(clean_tag)
-        self.bt_descs[clean_tag] = description or clean_tag
+        if clean_tag not in self.basic_type_labels:
+            self.basic_type_labels.append(clean_tag)
+        self.basic_type_descs[clean_tag] = description or clean_tag
         if hasattr(self, "cold_start_router") and self.cold_start_router is not None:
             self.cold_start_router.register_new_tag(clean_tag, description)
 
-    def predict_bt(
+    def predict_basic_type(
         self,
         vec: np.ndarray,
         price: float | None = None,
         sku_name: str = "",
         sku_description: str = "",
     ) -> tuple[str, float, str, list[str]]:
-        """Returns (bt_label, confidence, source, propagated_gks)."""
+        """Returns (basic_type_label, confidence, source, propagated_generic_keywords)."""
         vec_2d = vec.reshape(1, -1) if vec.ndim == 1 else vec
         p_val = float(price) if price is not None else 0.0
         cold_router = getattr(self, "cold_start_router", None)
 
         arcface_model = self._get_arcface_model()
-        if self.bt_model == "arcface" and arcface_model.session is not None:
+        if self.basic_type_model == "arcface" and arcface_model.session is not None:
             label, conf = arcface_model.predict_single(vec_2d, p_val)
-            if conf >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
+            if conf >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
                 return label, conf, "trained", []
-        elif self.bt_model == "logreg" and self._trained and self._bt_clf is not None:
-            bests, confs = self._get_logreg_model().predict_bt_batch(vec_2d, [p_val])
+        elif self.basic_type_model == "logreg" and self._trained and self._basic_type_clf is not None:
+            bests, confs = self._get_logreg_model().predict_basic_type_batch(vec_2d, [p_val])
             conf = float(confs[0])
-            if conf >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
-                return self._bt_enc.classes_[int(bests[0])], conf, "trained", []
+            if conf >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
+                return self._basic_type_enc.classes_[int(bests[0])], conf, "trained", []
 
         if cold_router is not None:
-            r_tag, r_conf, r_src, r_gks = cold_router.route_single(
+            r_tag, r_conf, r_src, r_generic_keywords = cold_router.route_single(
                 vec_2d[0], sku_name=sku_name, sku_description=sku_description, price=price
             )
-            if r_tag and r_conf >= config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD:
-                return r_tag, r_conf, r_src, r_gks
+            if r_tag and r_conf >= config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD:
+                return r_tag, r_conf, r_src, r_generic_keywords
 
-        bt_labels = getattr(self, "bt_labels", [])
-        if not bt_labels or not hasattr(self, "bt_embs_pure") or not hasattr(self, "bt_embs_desc"):
+        basic_type_labels = getattr(self, "basic_type_labels", [])
+        if (
+            not basic_type_labels
+            or not hasattr(self, "basic_type_embs_pure")
+            or not hasattr(self, "basic_type_embs_desc")
+        ):
             return "", 0.0, "zero-shot", []
 
-        scores_pure = (vec_2d @ self.bt_embs_pure.T)[0]
-        scores_desc = (vec_2d @ self.bt_embs_desc.T)[0]
+        scores_pure = (vec_2d @ self.basic_type_embs_pure.T)[0]
+        scores_desc = (vec_2d @ self.basic_type_embs_desc.T)[0]
         scores = np.maximum(scores_pure, scores_desc)
         best = int(np.argmax(scores))
-        return bt_labels[best], float(scores[best]), "zero-shot", []
+        return basic_type_labels[best], float(scores[best]), "zero-shot", []
 
-    def batch_predict_bt(
+    def batch_predict_basic_type(
         self,
         vecs: np.ndarray,
         prices: list[float],
         sku_names: list[str] | None = None,
         sku_descriptions: list[str] | None = None,
     ) -> list[tuple[str, float, str, list[str]]]:
-        """Batch version of predict_bt."""
+        """Batch version of predict_basic_type."""
         if vecs.shape[0] == 0:
             return []
 
@@ -547,18 +574,18 @@ class TaxonomyClassifier:
         zero_shot_indices = []
 
         arcface_model = self._get_arcface_model()
-        if self.bt_model == "arcface" and arcface_model.session is not None:
+        if self.basic_type_model == "arcface" and arcface_model.session is not None:
             bests, confs = arcface_model.predict_batch(vecs, prices)
             for i in range(len(vecs)):
-                if confs[i] >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
+                if confs[i] >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
                     results[i] = (arcface_model.classes[bests[i]], float(confs[i]), "trained", [])
                 else:
                     zero_shot_indices.append(i)
-        elif self.bt_model == "logreg" and self._trained and self._bt_clf is not None:
-            bests, confs = self._get_logreg_model().predict_bt_batch(vecs, prices)
+        elif self.basic_type_model == "logreg" and self._trained and self._basic_type_clf is not None:
+            bests, confs = self._get_logreg_model().predict_basic_type_batch(vecs, prices)
             for i in range(len(vecs)):
-                if confs[i] >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
-                    results[i] = (self._bt_enc.classes_[bests[i]], float(confs[i]), "trained", [])
+                if confs[i] >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
+                    results[i] = (self._basic_type_enc.classes_[bests[i]], float(confs[i]), "trained", [])
                 else:
                     zero_shot_indices.append(i)
         else:
@@ -577,33 +604,33 @@ class TaxonomyClassifier:
                     zs_vecs, sku_names=zs_names, sku_descriptions=zs_descs, prices=zs_prices
                 )
                 for idx_in_zs, orig_idx in enumerate(zero_shot_indices):
-                    r_tag, r_conf, r_src, r_gks = router_preds[idx_in_zs]
-                    if r_tag and r_conf >= config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD:
-                        results[orig_idx] = (r_tag, float(r_conf), r_src, r_gks)
+                    r_tag, r_conf, r_src, r_generic_keywords = router_preds[idx_in_zs]
+                    if r_tag and r_conf >= config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD:
+                        results[orig_idx] = (r_tag, float(r_conf), r_src, r_generic_keywords)
                     else:
                         unresolved_zs.append(orig_idx)
             else:
                 unresolved_zs = zero_shot_indices
 
             if unresolved_zs:
-                bt_labels = getattr(self, "bt_labels", [])
+                basic_type_labels = getattr(self, "basic_type_labels", [])
                 if (
-                    not bt_labels
-                    or not hasattr(self, "bt_embs_pure")
-                    or not hasattr(self, "bt_embs_desc")
+                    not basic_type_labels
+                    or not hasattr(self, "basic_type_embs_pure")
+                    or not hasattr(self, "basic_type_embs_desc")
                 ):
                     for i in unresolved_zs:
                         results[i] = ("", 0.0, "zero-shot", [])
                 else:
                     fallback_vecs = vecs[unresolved_zs]
-                    scores_pure = fallback_vecs @ self.bt_embs_pure.T
-                    scores_desc = fallback_vecs @ self.bt_embs_desc.T
+                    scores_pure = fallback_vecs @ self.basic_type_embs_pure.T
+                    scores_desc = fallback_vecs @ self.basic_type_embs_desc.T
                     scores = np.maximum(scores_pure, scores_desc)
                     bests = np.argmax(scores, axis=1)
                     confs = np.max(scores, axis=1)
                     for idx_in_fb, orig_idx in enumerate(unresolved_zs):
                         results[orig_idx] = (
-                            bt_labels[bests[idx_in_fb]],
+                            basic_type_labels[bests[idx_in_fb]],
                             float(confs[idx_in_fb]),
                             "zero-shot",
                             [],
@@ -611,11 +638,11 @@ class TaxonomyClassifier:
 
         return [r for r in results if r is not None]
 
-    def predict_gk(
+    def predict_generic_keywords(
         self, vec: np.ndarray, price: float | None = None
     ) -> tuple[list[str], float, str]:
-        """Returns (list_of_gk_tags, confidence, source)."""
-        if not self._trained or getattr(self, "_gk_clf", None) is None:
+        """Returns (list_of_generic_keyword_tags, confidence, source)."""
+        if not self._trained or getattr(self, "_generic_keywords_clf", None) is None:
             return [], 0.0, "zero-shot"
 
         vec_2d = vec.reshape(1, -1) if vec.ndim == 1 else vec
@@ -623,31 +650,31 @@ class TaxonomyClassifier:
         scaled_p = self._preprocess_prices([p_val], is_training=False)
         vec_with_price = np.hstack([vec_2d, scaled_p])
 
-        proba = self._gk_clf.predict_proba(vec_with_price)[0]
-        threshold = config.GK_TRAINED_CONFIDENCE_THRESHOLD
+        proba = self._generic_keywords_clf.predict_proba(vec_with_price)[0]
+        threshold = config.GENERIC_KEYWORDS_TRAINED_CONFIDENCE_THRESHOLD
         predicted_indices = np.nonzero(proba >= threshold)[0]
 
         if len(predicted_indices) == 0:
             return [], 0.0, "zero-shot"
 
-        tags = self._gk_enc.classes_[predicted_indices].tolist()
+        tags = self._generic_keywords_enc.classes_[predicted_indices].tolist()
         conf = float(np.mean(proba[predicted_indices]))
         return tags, conf, "trained"
 
-    def batch_predict_gk(
+    def batch_predict_generic_keywords(
         self, vecs: np.ndarray, prices: list[float]
     ) -> list[tuple[list[str], float, str]]:
-        """Batch version of predict_gk."""
+        """Batch version of predict_generic_keywords."""
         if len(vecs) == 0:
             return []
 
-        if not self._trained or getattr(self, "_gk_clf", None) is None:
+        if not self._trained or getattr(self, "_generic_keywords_clf", None) is None:
             return [([], 0.0, "zero-shot") for _ in range(len(vecs))]
 
         scaled_p = self._preprocess_prices(prices, is_training=False)
         vecs_with_price = np.hstack([vecs, scaled_p])
-        probas = self._gk_clf.predict_proba(vecs_with_price)
-        threshold = config.GK_TRAINED_CONFIDENCE_THRESHOLD
+        probas = self._generic_keywords_clf.predict_proba(vecs_with_price)
+        threshold = config.GENERIC_KEYWORDS_TRAINED_CONFIDENCE_THRESHOLD
 
         results = []
         for i in range(len(vecs)):
@@ -656,7 +683,7 @@ class TaxonomyClassifier:
             if len(predicted_indices) == 0:
                 results.append(([], 0.0, "zero-shot"))
             else:
-                tags = self._gk_enc.classes_[predicted_indices].tolist()
+                tags = self._generic_keywords_enc.classes_[predicted_indices].tolist()
                 conf = float(np.mean(proba[predicted_indices]))
                 results.append((tags, conf, "trained"))
         return results
@@ -666,12 +693,12 @@ class TaxonomyClassifier:
         vec: np.ndarray,
         name: str,
         description: str = "",
-        predicted_bt: str = "",
+        predicted_basic_type: str = "",
         price: float | None = None,
     ) -> tuple[str, float, str]:
         """Returns (third_tag_label, confidence, source)."""
-        if predicted_bt and predicted_bt in self.third_tag_overrides:
-            return self.third_tag_overrides[predicted_bt], 1.0, "override"
+        if predicted_basic_type and predicted_basic_type in self.third_tag_overrides:
+            return self.third_tag_overrides[predicted_basic_type], 1.0, "override"
 
         vec_2d = vec.reshape(1, -1) if vec.ndim == 1 else vec
 
@@ -682,7 +709,7 @@ class TaxonomyClassifier:
             proba = self._third_tag_clf.predict_proba(vec_with_price)[0]
             best = int(np.argmax(proba))
             conf = float(proba[best])
-            if conf >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
+            if conf >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
                 return self._third_tag_enc.classes_[best], conf, "trained"
 
         if not self.third_tag_labels:
@@ -699,7 +726,7 @@ class TaxonomyClassifier:
         vecs: np.ndarray,
         names: list[str] | None = None,
         descriptions: list[str] | None = None,
-        predicted_bts: list[str] | None = None,
+        predicted_basic_types: list[str] | None = None,
         prices: list[float] | None = None,
     ) -> list[tuple[str, float, str]]:
         """Batch version of predict_third_tag."""
@@ -707,8 +734,8 @@ class TaxonomyClassifier:
         if n == 0:
             return []
 
-        if predicted_bts is None:
-            predicted_bts = [""] * n
+        if predicted_basic_types is None:
+            predicted_basic_types = [""] * n
         if prices is None:
             prices = [0.0] * n
 
@@ -716,9 +743,9 @@ class TaxonomyClassifier:
         remaining_indices = []
 
         for i in range(n):
-            bt = predicted_bts[i]
-            if bt and bt in self.third_tag_overrides:
-                results[i] = (self.third_tag_overrides[bt], 1.0, "override")
+            basic_type = predicted_basic_types[i]
+            if basic_type and basic_type in self.third_tag_overrides:
+                results[i] = (self.third_tag_overrides[basic_type], 1.0, "override")
             else:
                 remaining_indices.append(i)
 
@@ -736,7 +763,7 @@ class TaxonomyClassifier:
             confs = np.max(probas, axis=1)
 
             for list_idx, orig_idx in enumerate(remaining_indices):
-                if confs[list_idx] >= config.BT_TRAINED_CONFIDENCE_THRESHOLD:
+                if confs[list_idx] >= config.BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD:
                     results[orig_idx] = (
                         self._third_tag_enc.classes_[bests[list_idx]],
                         float(confs[list_idx]),
@@ -767,9 +794,9 @@ class TaxonomyClassifier:
 
         return [r for r in results if r is not None]
 
-    def get_guaranteed_gk(self, bt: str) -> list[str]:
-        """Return umbrella GK tags for a BT."""
-        return self.bt_to_gk_umbrella.get(bt, [])
+    def get_guaranteed_generic_keywords(self, basic_type: str) -> list[str]:
+        """Return umbrella generic keyword tags for a Basic Type."""
+        return self.basic_type_to_generic_keywords_umbrella.get(basic_type, [])
 
 
 def get_status(confidence: float, has_tags: bool, source: str = "") -> str:
@@ -791,62 +818,66 @@ def get_status(confidence: float, has_tags: bool, source: str = "") -> str:
     return "LOW"
 
 
-def resolve_gk_confidence_and_status(
+def resolve_generic_keywords_confidence_and_status(
     trained_conf: float,
     trained_source: str,
     final_conf: float,
     used_reranker: bool,
     has_tags: bool,
 ) -> tuple[float, str, str]:
-    """Selects calibrated GK confidence, status, and winning source across trained vs reranked paths."""
+    """Selects calibrated generic keywords confidence, status, and winning source across trained vs reranked paths."""
     if trained_source == "trained" and trained_conf >= AUTO_THRESHOLD:
-        gk_conf = float(trained_conf)
-        gk_source = "trained"
+        generic_keywords_conf = float(trained_conf)
+        generic_keywords_source = "trained"
     elif used_reranker:
-        gk_conf = float(final_conf)
-        gk_source = "reranker"
+        generic_keywords_conf = float(final_conf)
+        generic_keywords_source = "reranker"
     else:
-        gk_conf = float(final_conf)
-        gk_source = ""
-    return gk_conf, get_status(gk_conf, has_tags, gk_source), gk_source
+        generic_keywords_conf = float(final_conf)
+        generic_keywords_source = ""
+    return (
+        generic_keywords_conf,
+        get_status(generic_keywords_conf, has_tags, generic_keywords_source),
+        generic_keywords_source,
+    )
 
 
 def compute_weighted_confidence(
-    bt_conf: float | None = None,
-    gk_conf: float | None = None,
+    basic_type_conf: float | None = None,
+    generic_keywords_conf: float | None = None,
     region_conf: float | None = None,
-    has_bt: bool = True,
-    has_gk: bool = True,
+    has_basic_type: bool = True,
+    has_generic_keywords: bool = True,
     has_region: bool = True,
-    w_bt: float = 0.5,
-    w_gk: float = 0.3,
-    w_reg: float = 0.2,
+    w_basic_type: float = 0.5,
+    w_generic_keywords: float = 0.3,
+    w_region: float = 0.2,
 ) -> float:
     """Computes dynamically normalized weighted confidence across available tags."""
     weights = []
     confs = []
-    if has_bt and bt_conf is not None:
+    if has_basic_type and basic_type_conf is not None:
         try:
-            confs.append(float(bt_conf))
-            weights.append(w_bt)
+            confs.append(float(basic_type_conf))
+            weights.append(w_basic_type)
         except (ValueError, TypeError):
             pass
-    if has_gk and gk_conf is not None:
+    if has_generic_keywords and generic_keywords_conf is not None:
         try:
-            confs.append(float(gk_conf))
-            weights.append(w_gk)
+            confs.append(float(generic_keywords_conf))
+            weights.append(w_generic_keywords)
         except (ValueError, TypeError):
             pass
     if has_region and region_conf is not None:
         try:
             confs.append(float(region_conf))
-            weights.append(w_reg)
+            weights.append(w_region)
         except (ValueError, TypeError):
             pass
 
     if not confs or sum(weights) == 0:
         try:
-            return float(bt_conf or 0.0)
+            return float(basic_type_conf or 0.0)
         except (ValueError, TypeError):
             return 0.0
 
@@ -874,11 +905,11 @@ def _rrf_fusion(
 
 
 @functools.lru_cache(maxsize=128)
-def _get_gk_regex(gk_tuple: tuple[str, ...]) -> re.Pattern:
-    """Pre-compiles a single regex pattern for a list of GKs, optimized with alternation."""
-    sorted_gks = sorted(gk_tuple, key=len, reverse=True)
-    escaped_gks = [re.escape(gk) for gk in sorted_gks]
-    pattern_str = r"(?<![a-z0-9])(" + "|".join(escaped_gks) + r")(?![a-z0-9])"
+def _get_generic_keywords_regex(generic_keywords_tuple: tuple[str, ...]) -> re.Pattern:
+    """Pre-compiles a single regex pattern for a list of generic keywords, optimized with alternation."""
+    sorted_generic_keywords = sorted(generic_keywords_tuple, key=len, reverse=True)
+    escaped_generic_keywords = [re.escape(kw) for kw in sorted_generic_keywords]
+    pattern_str = r"(?<![a-z0-9])(" + "|".join(escaped_generic_keywords) + r")(?![a-z0-9])"
     return re.compile(pattern_str)
 
 
@@ -905,60 +936,82 @@ def _weighted_fusion(dense_results, bm25_results, sparse_results=None, alpha=ALP
 class DomainStrategy:
     @staticmethod
     def filter_search_tags(
-        allowed_gks_for_bt: list, trained_conf: float, source: str, guaranteed: list
+        allowed_generic_keywords_for_basic_type: list,
+        trained_conf: float,
+        source: str,
+        guaranteed: list,
     ) -> tuple:
-        return allowed_gks_for_bt, None
+        return allowed_generic_keywords_for_basic_type, None
 
     @staticmethod
-    def apply_post_search_filters(top_candidates: list, allowed_gks_lower: set) -> list:
+    def apply_post_search_filters(top_candidates: list, allowed_generic_keywords_lower: set) -> list:
         return top_candidates
 
     @staticmethod
     def inject_synthetic_tags(
-        top_candidates: list, market_brand: str, bt: str, category: str, extracted_flavors: list
+        top_candidates: list,
+        market_brand: str,
+        basic_type: str,
+        category: str,
+        extracted_flavors: list,
     ) -> list:
         return top_candidates
 
     @staticmethod
     def apply_flavor_leak_filters(
         guaranteed: list,
-        trained_gk: list,
+        trained_generic_keywords: list,
         top_candidates: list,
         extracted_flavors: list,
         ner_engine,
     ) -> tuple:
-        return guaranteed, trained_gk, top_candidates
+        return guaranteed, trained_generic_keywords, top_candidates
 
     @staticmethod
-    def get_reranker_threshold(score: float, tag_lower: str, allowed_gks_lower: set) -> bool:
+    def get_reranker_threshold(
+        score: float, tag_lower: str, allowed_generic_keywords_lower: set
+    ) -> bool:
         return False
 
     @staticmethod
-    def filter_final_trained_gk(trained_gk: list, allowed_gks_lower: set) -> list:
-        return trained_gk
+    def filter_final_trained_generic_keywords(
+        trained_generic_keywords: list, allowed_generic_keywords_lower: set
+    ) -> list:
+        return trained_generic_keywords
 
 
 class FoodStrategy(DomainStrategy):
     @staticmethod
     def filter_search_tags(
-        allowed_gks_for_bt: list, trained_conf: float, source: str, guaranteed: list
+        allowed_generic_keywords_for_basic_type: list,
+        trained_conf: float,
+        source: str,
+        guaranteed: list,
     ) -> tuple:
-        if not allowed_gks_for_bt:
+        if not allowed_generic_keywords_for_basic_type:
             return None, (
                 guaranteed,
                 trained_conf if (source == "trained" and trained_conf >= AUTO_THRESHOLD) else 0.0,
             )
-        return allowed_gks_for_bt, None
+        return allowed_generic_keywords_for_basic_type, None
 
     @staticmethod
-    def apply_post_search_filters(top_candidates: list, allowed_gks_lower: set) -> list:
-        if allowed_gks_lower:
-            return [c for c in top_candidates if c["tag"].lower().strip() in allowed_gks_lower]
+    def apply_post_search_filters(top_candidates: list, allowed_generic_keywords_lower: set) -> list:
+        if allowed_generic_keywords_lower:
+            return [
+                c
+                for c in top_candidates
+                if c["tag"].lower().strip() in allowed_generic_keywords_lower
+            ]
         return top_candidates
 
     @staticmethod
     def inject_synthetic_tags(
-        top_candidates: list, market_brand: str, bt: str, category: str, extracted_flavors: list
+        top_candidates: list,
+        market_brand: str,
+        basic_type: str,
+        category: str,
+        extracted_flavors: list,
     ) -> list:
         if extracted_flavors:
             synthetic_tags = list(extracted_flavors)
@@ -976,7 +1029,7 @@ class FoodStrategy(DomainStrategy):
     @staticmethod
     def apply_flavor_leak_filters(
         guaranteed: list,
-        trained_gk: list,
+        trained_generic_keywords: list,
         top_candidates: list,
         extracted_flavors: list,
         ner_engine,
@@ -985,56 +1038,77 @@ class FoodStrategy(DomainStrategy):
             input_flavors_canonical = {f.lower().strip() for f in (extracted_flavors or [])}
 
             def has_unrelated_flavor(tag: str) -> bool:
-                gk_strong, gk_weak = ner_engine._get_dict_entities(tag)
-                gk_flavors = gk_strong | gk_weak
-                return bool(gk_flavors and not gk_flavors.issubset(input_flavors_canonical))
+                kw_strong, kw_weak = ner_engine._get_dict_entities(tag)
+                kw_flavors = kw_strong | kw_weak
+                return bool(kw_flavors and not kw_flavors.issubset(input_flavors_canonical))
 
             guaranteed = [tag for tag in guaranteed if not has_unrelated_flavor(tag)]
-            trained_gk = [tag for tag in trained_gk if not has_unrelated_flavor(tag)]
+            trained_generic_keywords = [
+                tag for tag in trained_generic_keywords if not has_unrelated_flavor(tag)
+            ]
             top_candidates = [c for c in top_candidates if not has_unrelated_flavor(c["tag"])]
-        return guaranteed, trained_gk, top_candidates
+        return guaranteed, trained_generic_keywords, top_candidates
 
     @staticmethod
-    def get_reranker_threshold(score: float, tag_lower: str, allowed_gks_lower: set) -> bool:
-        return tag_lower in allowed_gks_lower and score >= config.RERANKER_THRESHOLD
+    def get_reranker_threshold(
+        score: float, tag_lower: str, allowed_generic_keywords_lower: set
+    ) -> bool:
+        return tag_lower in allowed_generic_keywords_lower and score >= config.RERANKER_THRESHOLD
 
     @staticmethod
-    def filter_final_trained_gk(trained_gk: list, allowed_gks_lower: set) -> list:
-        if allowed_gks_lower:
-            return [t for t in trained_gk if t.lower().strip() in allowed_gks_lower]
-        return trained_gk
+    def filter_final_trained_generic_keywords(
+        trained_generic_keywords: list, allowed_generic_keywords_lower: set
+    ) -> list:
+        if allowed_generic_keywords_lower:
+            return [
+                t
+                for t in trained_generic_keywords
+                if t.lower().strip() in allowed_generic_keywords_lower
+            ]
+        return trained_generic_keywords
 
 
 class MarketStrategy(DomainStrategy):
     @staticmethod
     def filter_search_tags(
-        allowed_gks_for_bt: list, trained_conf: float, source: str, guaranteed: list
+        allowed_generic_keywords_for_basic_type: list,
+        trained_conf: float,
+        source: str,
+        guaranteed: list,
     ) -> tuple:
-        if allowed_gks_for_bt:
-            return allowed_gks_for_bt, None
+        if allowed_generic_keywords_for_basic_type:
+            return allowed_generic_keywords_for_basic_type, None
         return None, None
 
     @staticmethod
-    def apply_post_search_filters(top_candidates: list, allowed_gks_lower: set) -> list:
-        if allowed_gks_lower:
+    def apply_post_search_filters(top_candidates: list, allowed_generic_keywords_lower: set) -> list:
+        if allowed_generic_keywords_lower:
             if getattr(config, "ALLOW_UNREGISTERED_TEMPLATE_KEYWORDS", True):
                 return [
                     c
                     for c in top_candidates
-                    if c["tag"].lower().strip() in allowed_gks_lower
+                    if c["tag"].lower().strip() in allowed_generic_keywords_lower
                     or c.get("source") == "synthetic"
                 ]
-            return [c for c in top_candidates if c["tag"].lower().strip() in allowed_gks_lower]
+            return [
+                c
+                for c in top_candidates
+                if c["tag"].lower().strip() in allowed_generic_keywords_lower
+            ]
         return top_candidates
 
     @staticmethod
     def inject_synthetic_tags(
-        top_candidates: list, market_brand: str, bt: str, category: str, extracted_flavors: list
+        top_candidates: list,
+        market_brand: str,
+        basic_type: str,
+        category: str,
+        extracted_flavors: list,
     ) -> list:
         if market_brand:
             synthetic_tags = []
-            if bt:
-                synthetic_tags.append(f"{market_brand} {bt}")
+            if basic_type:
+                synthetic_tags.append(f"{market_brand} {basic_type}")
             if category:
                 synthetic_tags.append(f"{market_brand} {category}")
 
@@ -1045,16 +1119,24 @@ class MarketStrategy(DomainStrategy):
         return top_candidates
 
     @staticmethod
-    def get_reranker_threshold(score: float, tag_lower: str, allowed_gks_lower: set) -> bool:
-        if allowed_gks_lower:
-            return tag_lower in allowed_gks_lower and score >= config.RERANKER_THRESHOLD
+    def get_reranker_threshold(
+        score: float, tag_lower: str, allowed_generic_keywords_lower: set
+    ) -> bool:
+        if allowed_generic_keywords_lower:
+            return tag_lower in allowed_generic_keywords_lower and score >= config.RERANKER_THRESHOLD
         return score >= config.RERANKER_THRESHOLD
 
     @staticmethod
-    def filter_final_trained_gk(trained_gk: list, allowed_gks_lower: set) -> list:
-        if allowed_gks_lower:
-            return [t for t in trained_gk if t.lower().strip() in allowed_gks_lower]
-        return trained_gk
+    def filter_final_trained_generic_keywords(
+        trained_generic_keywords: list, allowed_generic_keywords_lower: set
+    ) -> list:
+        if allowed_generic_keywords_lower:
+            return [
+                t
+                for t in trained_generic_keywords
+                if t.lower().strip() in allowed_generic_keywords_lower
+            ]
+        return trained_generic_keywords
 
 
 def get_strategy(domain: str) -> DomainStrategy:
@@ -1129,30 +1211,32 @@ def tag_all_skus(
         raw_sp = [q.get("sparse") for q in query_embeddings]
         sparse_vecs = [s or {} for s in raw_sp] if any(s for s in raw_sp) else []
 
-    raw_bt_preds = classifier.batch_predict_bt(
+    raw_basic_type_preds = classifier.batch_predict_basic_type(
         dense_vecs, sku_prices, sku_names=sku_names, sku_descriptions=sku_descriptions
     )
-    bt_results = [("", 0.0, "")] * n
-    router_gks = {}
+    basic_type_results = [("", 0.0, "")] * n
+    router_generic_keywords = {}
     for i in range(n):
-        bt_tag, confidence, source, gks = raw_bt_preds[i]
-        if gks:
-            router_gks[i] = gks
+        basic_type_tag, confidence, source, generic_keywords = raw_basic_type_preds[i]
+        if generic_keywords:
+            router_generic_keywords[i] = generic_keywords
         if confidence < REVIEW_THRESHOLD:
-            bt_results[i] = ("", 0.0, source)
+            basic_type_results[i] = ("", 0.0, source)
             continue
         extracted_flavors = flavors_per_sku[i]
-        if extracted_flavors and bt_tag:
-            bt_flavors = extract_canonical_flavors(bt_tag, classifier.food_flavors_dict)
+        if extracted_flavors and basic_type_tag:
+            basic_type_flavors = extract_canonical_flavors(
+                basic_type_tag, classifier.food_flavors_dict
+            )
             input_flavors = set()
             for f in extracted_flavors:
                 input_flavors.update(extract_canonical_flavors(f, classifier.food_flavors_dict))
-            if bt_flavors and input_flavors and bt_flavors.isdisjoint(input_flavors):
-                bt_results[i] = ("", 0.0, "conflict")
+            if basic_type_flavors and input_flavors and basic_type_flavors.isdisjoint(input_flavors):
+                basic_type_results[i] = ("", 0.0, "conflict")
                 continue
-        bt_results[i] = (bt_tag, confidence, source)
+        basic_type_results[i] = (basic_type_tag, confidence, source)
 
-    predicted_bts = [b[0] for b in bt_results]
+    predicted_basic_types = [b[0] for b in basic_type_results]
 
     if is_cancelled and is_cancelled():
         raise InterruptedError("Job cancelled")
@@ -1160,11 +1244,11 @@ def tag_all_skus(
         progress_callback(30.0)
 
     raw_third_tag_preds = classifier.batch_predict_third_tag(
-        dense_vecs, sku_names, sku_descriptions, predicted_bts, sku_prices
+        dense_vecs, sku_names, sku_descriptions, predicted_basic_types, sku_prices
     )
     third_tag_results = [(tag, conf, source) for tag, conf, source in raw_third_tag_preds]
 
-    trained_gk_preds = classifier.batch_predict_gk(dense_vecs, sku_prices)
+    trained_generic_keywords_preds = classifier.batch_predict_generic_keywords(dense_vecs, sku_prices)
 
     if is_cancelled and is_cancelled():
         raise InterruptedError("Job cancelled")
@@ -1172,64 +1256,72 @@ def tag_all_skus(
         progress_callback(45.0)
 
     strategy = get_strategy(classifier.domain)
-    bt_gk_map = getattr(classifier, "bt_gk_map", {})
+    basic_type_generic_keywords_map = getattr(classifier, "basic_type_generic_keywords_map", {})
 
     all_guaranteed = []
-    all_allowed_gks_lower = []
+    all_allowed_generic_keywords_lower = []
     all_search_allowed_tags = []
     needs_search_indices = []
     early_return_results = {}
 
     for i in range(n):
-        bt = predicted_bts[i]
-        guaranteed = classifier.get_guaranteed_gk(bt)
+        basic_type = predicted_basic_types[i]
+        guaranteed = classifier.get_guaranteed_generic_keywords(basic_type)
         if not isinstance(guaranteed, list):
             guaranteed = list(guaranteed)
 
-        if i in router_gks:
-            for extra_gk in router_gks[i]:
-                if extra_gk not in guaranteed:
-                    guaranteed.append(extra_gk)
+        if i in router_generic_keywords:
+            for extra_kw in router_generic_keywords[i]:
+                if extra_kw not in guaranteed:
+                    guaranteed.append(extra_kw)
 
-        trained_gk, trained_conf, trained_source = trained_gk_preds[i]
-        allowed_gks_for_bt = bt_gk_map.get(bt, [])
-        allowed_gks_lower = {kw.lower().strip() for kw in allowed_gks_for_bt}
+        trained_generic_keywords, trained_conf, trained_source = trained_generic_keywords_preds[i]
+        allowed_generic_keywords_for_basic_type = basic_type_generic_keywords_map.get(basic_type, [])
+        allowed_generic_keywords_lower = {
+            kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type
+        }
 
-        if bt and bt not in guaranteed:
-            bt_lower = bt.lower().strip()
-            all_known_gks_lower: set = set()
-            for gk_list in bt_gk_map.values():
-                for gk in gk_list:
-                    all_known_gks_lower.add(gk.lower().strip())
-            if bt_lower in all_known_gks_lower:
-                guaranteed.append(bt)
+        if basic_type and basic_type not in guaranteed:
+            basic_type_lower = basic_type.lower().strip()
+            all_known_generic_keywords_lower: set = set()
+            for kw_list in basic_type_generic_keywords_map.values():
+                for kw in kw_list:
+                    all_known_generic_keywords_lower.add(kw.lower().strip())
+            if basic_type_lower in all_known_generic_keywords_lower:
+                guaranteed.append(basic_type)
 
         sku_name_lower = (sku_names[i] or "").lower()
-        if allowed_gks_for_bt:
-            gk_pool = [gk.lower().strip() for gk in allowed_gks_for_bt if gk.strip()]
-            gk_map = {gk.lower().strip(): gk for gk in allowed_gks_for_bt if gk.strip()}
+        if allowed_generic_keywords_for_basic_type:
+            generic_keywords_pool = [
+                kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type if kw.strip()
+            ]
+            generic_keywords_map = {
+                kw.lower().strip(): kw
+                for kw in allowed_generic_keywords_for_basic_type
+                if kw.strip()
+            }
         else:
-            gk_map = {}
-            for gk_list in bt_gk_map.values():
-                for gk in gk_list:
-                    clean = gk.lower().strip()
-                    if clean and clean not in gk_map:
-                        gk_map[clean] = gk
-            gk_pool = list(gk_map.keys())
+            generic_keywords_map = {}
+            for kw_list in basic_type_generic_keywords_map.values():
+                for kw in kw_list:
+                    clean = kw.lower().strip()
+                    if clean and clean not in generic_keywords_map:
+                        generic_keywords_map[clean] = kw
+            generic_keywords_pool = list(generic_keywords_map.keys())
 
-        if gk_pool:
-            pattern = _get_gk_regex(tuple(gk_pool))
+        if generic_keywords_pool:
+            pattern = _get_generic_keywords_regex(tuple(generic_keywords_pool))
             for match in pattern.finditer(sku_name_lower):
-                matched_gk_lower = match.group(1)
-                original_gk = gk_map[matched_gk_lower]
-                if original_gk not in guaranteed:
-                    guaranteed.append(original_gk)
+                matched_kw_lower = match.group(1)
+                original_kw = generic_keywords_map[matched_kw_lower]
+                if original_kw not in guaranteed:
+                    guaranteed.append(original_kw)
 
         search_allowed_tags, early_return = strategy.filter_search_tags(
-            allowed_gks_for_bt, trained_conf, trained_source, guaranteed
+            allowed_generic_keywords_for_basic_type, trained_conf, trained_source, guaranteed
         )
         all_guaranteed.append(guaranteed)
-        all_allowed_gks_lower.append(allowed_gks_lower)
+        all_allowed_generic_keywords_lower.append(allowed_generic_keywords_lower)
         all_search_allowed_tags.append(search_allowed_tags)
 
         if early_return is not None:
@@ -1237,13 +1329,13 @@ def tag_all_skus(
         else:
             needs_search_indices.append(i)
 
-    gk_final_results = {}
+    generic_keywords_final_results = {}
     for i, early_res in early_return_results.items():
-        _, tr_conf, tr_src = trained_gk_preds[i]
-        early_conf, early_status, _ = resolve_gk_confidence_and_status(
+        _, tr_conf, tr_src = trained_generic_keywords_preds[i]
+        early_conf, early_status, _ = resolve_generic_keywords_confidence_and_status(
             tr_conf, tr_src, early_res[1], False, bool(early_res[0])
         )
-        gk_final_results[i] = (early_res[0], early_conf, early_status)
+        generic_keywords_final_results[i] = (early_res[0], early_conf, early_status)
 
     if needs_search_indices:
         search_dense = [dense_vecs[i] for i in needs_search_indices]
@@ -1254,7 +1346,7 @@ def tag_all_skus(
         batch_search_hits = vector_store.search_tags_hybrid_batch(
             dense_queries=search_dense,
             sparse_queries=search_sparse,
-            filter_dict_type="gk",
+            filter_dict_type="generic_keywords",
             domain=classifier.domain,
             allowed_tags_list=search_allowed,
             limit=TAG_SEARCH_LIMIT,
@@ -1279,28 +1371,28 @@ def tag_all_skus(
                 fused = _weighted_fusion(dense_hits, bm25_hits, sparse_hits)
             top_candidates = fused[:TOP_K_FUSED]
             top_candidates = strategy.apply_post_search_filters(
-                top_candidates, all_allowed_gks_lower[orig_idx]
+                top_candidates, all_allowed_generic_keywords_lower[orig_idx]
             )
             top_candidates = strategy.inject_synthetic_tags(
                 top_candidates,
                 brands_per_sku[orig_idx],
-                predicted_bts[orig_idx],
+                predicted_basic_types[orig_idx],
                 sku_categories[orig_idx],
                 flavors_per_sku[orig_idx],
             )
             ner_eng = getattr(classifier, "ner_engine", ner_engine)
-            guaranteed, trained_gk, top_candidates = strategy.apply_flavor_leak_filters(
+            guaranteed, trained_generic_keywords, top_candidates = strategy.apply_flavor_leak_filters(
                 all_guaranteed[orig_idx],
-                trained_gk_preds[orig_idx][0],
+                trained_generic_keywords_preds[orig_idx][0],
                 top_candidates,
                 flavors_per_sku[orig_idx],
                 ner_eng,
             )
             all_guaranteed[orig_idx] = guaranteed
-            trained_gk_preds[orig_idx] = (
-                trained_gk,
-                trained_gk_preds[orig_idx][1],
-                trained_gk_preds[orig_idx][2],
+            trained_generic_keywords_preds[orig_idx] = (
+                trained_generic_keywords,
+                trained_generic_keywords_preds[orig_idx][1],
+                trained_generic_keywords_preds[orig_idx][2],
             )
             per_item_top_candidates.append(top_candidates)
 
@@ -1321,7 +1413,7 @@ def tag_all_skus(
         }
         if all_rerank_pairs:
 
-            def _gk_rerank_cb(done: int, total: int) -> None:
+            def _generic_keywords_rerank_cb(done: int, total: int) -> None:
                 if is_cancelled and is_cancelled():
                     raise InterruptedError("Job cancelled")
                 if progress_callback and total > 0:
@@ -1329,10 +1421,12 @@ def tag_all_skus(
 
             try:
                 if hasattr(reranker, "predict"):
-                    raw_scores = reranker.predict(all_rerank_pairs, progress_callback=_gk_rerank_cb)
+                    raw_scores = reranker.predict(
+                        all_rerank_pairs, progress_callback=_generic_keywords_rerank_cb
+                    )
                 else:
                     raw_scores = reranker.score_cross_encoder(
-                        all_rerank_pairs, progress_callback=_gk_rerank_cb
+                        all_rerank_pairs, progress_callback=_generic_keywords_rerank_cb
                     )
             except TypeError:
                 raw_scores = (
@@ -1353,7 +1447,7 @@ def tag_all_skus(
                 score = scores[p_idx]
                 tag_lower = c["tag"].lower().strip()
                 if strategy.get_reranker_threshold(
-                    score, tag_lower, all_allowed_gks_lower[orig_idx]
+                    score, tag_lower, all_allowed_generic_keywords_lower[orig_idx]
                 ):
                     scored_candidates_per_item[list_idx].append((c["tag"], score))
 
@@ -1375,7 +1469,7 @@ def tag_all_skus(
                         config.RERANKER_THRESHOLD, top_score - config.RERANKER_MARGIN
                     )
                     scored_candidates = [c for c in scored_candidates if c[1] >= margin_cutoff]
-                    max_reranked = int(getattr(config, "MAX_RERANKED_GK_TAGS", 5) or 0)
+                    max_reranked = int(getattr(config, "MAX_RERANKED_GENERIC_KEYWORDS_TAGS", 5) or 0)
                     if max_reranked > 0:
                         scored_candidates = scored_candidates[:max_reranked]
                 reranked_tags = [tag for tag, score in scored_candidates]
@@ -1386,55 +1480,61 @@ def tag_all_skus(
 
             seen = set()
             merged = []
-            trained_gk, trained_conf, trained_source = trained_gk_preds[orig_idx]
-            trained_gk = strategy.filter_final_trained_gk(
-                trained_gk, all_allowed_gks_lower[orig_idx]
+            trained_generic_keywords, trained_conf, trained_source = trained_generic_keywords_preds[
+                orig_idx
+            ]
+            trained_generic_keywords = strategy.filter_final_trained_generic_keywords(
+                trained_generic_keywords, all_allowed_generic_keywords_lower[orig_idx]
             )
 
-            for tag in all_guaranteed[orig_idx] + trained_gk + reranked_tags:
+            for tag in all_guaranteed[orig_idx] + trained_generic_keywords + reranked_tags:
                 key = tag.lower().strip()
                 if key not in seen:
                     seen.add(key)
                     merged.append(tag)
 
-            gk_conf, gk_status, _ = resolve_gk_confidence_and_status(
-                trained_conf, trained_source, final_conf, used_reranker, bool(merged)
+            generic_keywords_conf, generic_keywords_status, _ = (
+                resolve_generic_keywords_confidence_and_status(
+                    trained_conf, trained_source, final_conf, used_reranker, bool(merged)
+                )
             )
-            gk_final_results[orig_idx] = (merged, gk_conf, gk_status)
+            generic_keywords_final_results[orig_idx] = (
+                merged,
+                generic_keywords_conf,
+                generic_keywords_status,
+            )
 
     results = []
     domain = classifier.domain
-    active_model = getattr(classifier, "active_bt_model", "logreg")
-    tag_key = "suggested_region" if domain == "food" else "suggested_category"
-    conf_key = "region_confidence" if domain == "food" else "category_confidence"
-    status_key = "region_status" if domain == "food" else "category_status"
-    source_key = "region_source" if domain == "food" else "category_source"
+    active_model = getattr(classifier, "active_basic_type_model", "logreg")
 
     for i in range(n):
-        bt_tag, bt_conf, bt_source = bt_results[i]
-        gk_tags, gk_conf, gk_status = gk_final_results.get(i, ([], 0.0, "LOW"))
+        basic_type_tag, basic_type_conf, basic_type_source = basic_type_results[i]
+        generic_keywords_tags, generic_keywords_conf, generic_keywords_status = (
+            generic_keywords_final_results.get(i, ([], 0.0, "LOW"))
+        )
         third_tag_name, third_tag_conf, third_tag_source = third_tag_results[i]
 
         res = {
-            "suggested_gk": ", ".join(gk_tags),
-            "gk_confidence": round(gk_conf, 3),
-            "gk_status": gk_status,
-            "suggested_bt": bt_tag,
-            "bt_confidence": round(bt_conf, 3),
-            "bt_status": get_status(bt_conf, bool(bt_tag), bt_source),
-            "bt_source": bt_source,
-            "bt_model": active_model,
-            "model": active_model,
-            tag_key: third_tag_name,
-            conf_key: round(third_tag_conf, 3),
-            status_key: get_status(third_tag_conf, bool(third_tag_name), third_tag_source),
-            source_key: third_tag_source,
+            "suggested_generic_keywords": ", ".join(generic_keywords_tags),
+            "generic_keywords_confidence": round(generic_keywords_conf, 3),
+            "generic_keywords_status": generic_keywords_status,
+            "suggested_basic_type": basic_type_tag,
+            "basic_type_confidence": round(basic_type_conf, 3),
+            "basic_type_status": get_status(
+                basic_type_conf, bool(basic_type_tag), basic_type_source
+            ),
+            "basic_type_source": basic_type_source,
+            "suggested_region": third_tag_name,
+            "region_confidence": round(third_tag_conf, 3),
+            "region_status": get_status(third_tag_conf, bool(third_tag_name), third_tag_source),
+            "region_source": third_tag_source,
         }
-        gk_str = ", ".join(gk_tags)
+        generic_keywords_str = ", ".join(generic_keywords_tags)
         third_label = "Region" if domain == "food" else "Category"
         reasoning = (
-            f"Classifier ({active_model}): BT='{bt_tag}' ({bt_source}, {round(bt_conf, 3)}), "
-            f"GK='{gk_str}' ({round(gk_conf, 3)}), "
+            f"Classifier ({active_model}): Basic Type='{basic_type_tag}' ({basic_type_source}, {round(basic_type_conf, 3)}), "
+            f"Generic Keywords='{generic_keywords_str}' ({round(generic_keywords_conf, 3)}), "
             f"{third_label}='{third_tag_name}' ({third_tag_source}, {round(third_tag_conf, 3)})"
         )
         res["reasoning"] = reasoning

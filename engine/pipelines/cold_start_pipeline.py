@@ -1,5 +1,6 @@
 import enum
 import logging
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from engine.core import config
 from engine.inference.centroid_model import CentroidPrototypeModel
 from engine.inference.embedding_model import EmbeddingModel
 from engine.inference.reranker_model import RerankerModel
+from engine.preprocessing.text_normalizer import slugify_uid_base
 
 logger = logging.getLogger("matchops.cold_start_router")
 
@@ -148,7 +150,7 @@ class TaxonomyLifecycleRegistry:
 
     def sync_from_catalog(
         self,
-        registered_bts: list[str],
+        registered_basic_types: list[str],
         descriptions: dict[str, str],
         cat_df: pd.DataFrame | None = None,
         embed_engine: EmbeddingModel | None = None,
@@ -158,40 +160,38 @@ class TaxonomyLifecycleRegistry:
         Initializes the taxonomy lifecycle registry from catalog counts and precomputed prototypes.
         """
         with self._lock:
-            for bt in registered_bts:
-                clean_bt = bt.strip()
-                if clean_bt:
-                    self.class_descriptions[clean_bt] = descriptions.get(clean_bt, clean_bt)
+            for basic_type in registered_basic_types:
+                clean_basic_type = basic_type.strip()
+                if clean_basic_type:
+                    self.class_descriptions[clean_basic_type] = descriptions.get(
+                        clean_basic_type, clean_basic_type
+                    )
 
             counts: dict[str, int] = {}
             if cat_df is not None and not cat_df.empty:
-                bt_col = None
-                for col in ["basictype", "BasicType", "basic_type", "BT"]:
-                    if col in cat_df.columns:
-                        bt_col = col
-                        break
-                if bt_col:
-                    vc = cat_df[bt_col].astype(str).str.strip().value_counts()
+                if "basic_type" in cat_df.columns:
+                    vc = cat_df["basic_type"].astype(str).str.strip().value_counts()
                     counts = {str(k): int(v) for k, v in vc.items() if str(k).strip()}
             else:
                 feather_path = self.cache_dir / f"{self.domain}_catalog_mmap.feather"
                 if feather_path.exists():
                     try:
                         f_df = pd.read_feather(feather_path)
-                        for col in ("basictype", "Basic Type", "basic_type"):
-                            if col in f_df.columns:
-                                vc = f_df[col].astype(str).str.strip().value_counts()
-                                counts = {str(k): int(v) for k, v in vc.items() if str(k).strip()}
-                                break
+                        if "basic_type" in f_df.columns:
+                            vc = f_df["basic_type"].astype(str).str.strip().value_counts()
+                            counts = {str(k): int(v) for k, v in vc.items() if str(k).strip()}
                     except Exception as fe_err:
                         logger.warning(f"[{self.domain}] Could not read feather cache: {fe_err}")
 
-            self.class_counts = {bt: counts.get(bt, 0) for bt in self.class_descriptions.keys()}
-            for bt, cnt in counts.items():
-                if bt not in self.class_counts:
-                    self.class_counts[bt] = cnt
-                    if bt not in self.class_descriptions:
-                        self.class_descriptions[bt] = bt
+            self.class_counts = {
+                basic_type: counts.get(basic_type, 0)
+                for basic_type in self.class_descriptions.keys()
+            }
+            for basic_type, cnt in counts.items():
+                if basic_type not in self.class_counts:
+                    self.class_counts[basic_type] = cnt
+                    if basic_type not in self.class_descriptions:
+                        self.class_descriptions[basic_type] = basic_type
 
             self._partition_classes()
             logger.info(
@@ -247,25 +247,20 @@ class TaxonomyLifecycleRegistry:
             )
             return
 
-        bt_col = None
-        for col in ["basictype", "BasicType", "basic_type", "BT"]:
-            if col in cat_df.columns:
-                bt_col = col
-                break
-        if not bt_col or not self.warm_classes:
+        if "basic_type" not in cat_df.columns or not self.warm_classes:
             return
 
-        df_clean = cat_df.dropna(subset=[bt_col]).copy()
-        df_clean[bt_col] = df_clean[bt_col].astype(str).str.strip()
+        df_clean = cat_df.dropna(subset=["basic_type"]).copy()
+        df_clean["basic_type"] = df_clean["basic_type"].astype(str).str.strip()
 
         names = (
-            df_clean["Name"].astype("string").fillna("").str.strip().tolist()
-            if "Name" in df_clean.columns
+            df_clean["name"].astype("string").fillna("").str.strip().tolist()
+            if "name" in df_clean.columns
             else [""] * len(df_clean)
         )
         descs = (
-            df_clean["Description"].astype("string").fillna("").str.strip().tolist()
-            if "Description" in df_clean.columns
+            df_clean["description"].astype("string").fillna("").str.strip().tolist()
+            if "description" in df_clean.columns
             else [""] * len(df_clean)
         )
         col_cat = config.resolve_input_category_col(df_clean.columns)
@@ -286,7 +281,7 @@ class TaxonomyLifecycleRegistry:
                     f"{str(n).strip()}||{str(d).strip()}||{str(c).strip()}"
                     for n, d, c in zip(names, descs, cats)
                 ]
-                labels = df_clean[bt_col].values
+                labels = df_clean["basic_type"].values
 
                 for c in self.warm_classes:
                     cls_indices = np.nonzero(labels == c)[0]
@@ -382,7 +377,7 @@ class Tier1ZeroShotClassifier:
         sku_description: str = "",
         query_dense: np.ndarray | None = None,
     ) -> tuple[str, float, str]:
-        """Evaluates an SKU against zero-shot classes. Returns (bt_label, confidence, source)."""
+        """Evaluates an SKU against zero-shot classes. Returns (basic_type_label, confidence, source)."""
         zero_shot_classes = self.registry.zero_shot_classes
         if not zero_shot_classes:
             return "", 0.0, "zero-shot"
@@ -403,10 +398,14 @@ class Tier1ZeroShotClassifier:
             f"{sku_name} {sku_description}".strip() if sku_description else sku_name.strip()
         )
         pairs = []
-        for bt in candidate_classes:
-            desc = self.registry.class_descriptions.get(bt, "")
-            bt_str = f"Basic Type: {bt} - {desc}" if desc and desc != bt else f"Basic Type: {bt}"
-            pairs.append([query_text, bt_str])
+        for basic_type in candidate_classes:
+            desc = self.registry.class_descriptions.get(basic_type, "")
+            basic_type_str = (
+                f"Basic Type: {basic_type} - {desc}"
+                if desc and desc != basic_type
+                else f"Basic Type: {basic_type}"
+            )
+            pairs.append([query_text, basic_type_str])
 
         raw_scores = self.rerank_engine.score_cross_encoder(pairs)
         if len(raw_scores) == 0:
@@ -466,13 +465,15 @@ class Tier1ZeroShotClassifier:
             desc_txt = sku_descriptions[i]
             query_text = f"{name_txt} {desc_txt}".strip() if desc_txt else name_txt.strip()
 
-            for bt in candidate_classes_per_sku[i]:
-                desc = self.registry.class_descriptions.get(bt, "")
-                bt_str = (
-                    f"Basic Type: {bt} - {desc}" if desc and desc != bt else f"Basic Type: {bt}"
+            for basic_type in candidate_classes_per_sku[i]:
+                desc = self.registry.class_descriptions.get(basic_type, "")
+                basic_type_str = (
+                    f"Basic Type: {basic_type} - {desc}"
+                    if desc and desc != basic_type
+                    else f"Basic Type: {basic_type}"
                 )
-                all_pairs.append([query_text, bt_str])
-                flat_meta.append((i, bt))
+                all_pairs.append([query_text, basic_type_str])
+                flat_meta.append((i, basic_type))
 
         if not all_pairs:
             return [("", 0.0, "zero-shot")] * n
@@ -486,11 +487,11 @@ class Tier1ZeroShotClassifier:
         best_conf_per_sku = [0.0] * n
         best_class_per_sku = [""] * n
 
-        for flat_idx, (sku_idx, bt) in enumerate(flat_meta):
+        for flat_idx, (sku_idx, basic_type) in enumerate(flat_meta):
             conf = float(confs[flat_idx])
             if conf > best_conf_per_sku[sku_idx]:
                 best_conf_per_sku[sku_idx] = conf
-                best_class_per_sku[sku_idx] = bt
+                best_class_per_sku[sku_idx] = basic_type
 
         results: list[tuple[str, float, str]] = []
         for i in range(n):
@@ -500,6 +501,52 @@ class Tier1ZeroShotClassifier:
                 results.append(("", 0.0, "zero-shot"))
 
         return results
+
+
+def build_generic_keywords_by_uid(
+    cat_df: pd.DataFrame | None,
+    domain: str,
+    cache_dir: Path | None = None,
+) -> dict[str, str]:
+    """Builds a compact `{db_uid: generic_keywords}` lookup from catalog DataFrame or Feather."""
+    source_df = cat_df
+    if (source_df is None or source_df.empty) and cache_dir is not None:
+        feather_path = Path(cache_dir) / f"{domain}_catalog_mmap.feather"
+        if feather_path.exists():
+            try:
+                source_df = pd.read_feather(feather_path)
+            except Exception as exc:
+                logger.warning(
+                    "[%s] Could not read feather cache for generic keywords lookup: %s",
+                    domain,
+                    exc,
+                )
+                return {}
+    if source_df is None or source_df.empty or "generic_keywords" not in source_df.columns:
+        return {}
+
+    if "db_uid" in source_df.columns:
+        uids = source_df["db_uid"].tolist()
+    elif "name" in source_df.columns:
+        slug_counts: dict[str, int] = {}
+        uids = []
+        for raw_name in source_df["name"].tolist():
+            key = slugify_uid_base(raw_name)
+            slug_counts[key] = slug_counts.get(key, 0) + 1
+            uids.append(f"{key}#occ_{slug_counts[key]}")
+    else:
+        return {}
+
+    generic_keywords_map: dict[str, str] = {}
+    for uid, raw_generic_keywords in zip(uids, source_df["generic_keywords"].tolist()):
+        if not uid or raw_generic_keywords is None or raw_generic_keywords is pd.NA:
+            continue
+        if isinstance(raw_generic_keywords, float) and math.isnan(raw_generic_keywords):
+            continue
+        generic_keywords_str = str(raw_generic_keywords).strip()
+        if generic_keywords_str and generic_keywords_str.lower() not in ("nan", "none", "<na>", "null"):
+            generic_keywords_map[str(uid)] = generic_keywords_str
+    return generic_keywords_map
 
 
 class Tier2FewShotClassifier:
@@ -522,81 +569,85 @@ class Tier2FewShotClassifier:
         vector_store: Any,
         top_k: int = config.FEW_SHOT_TOP_K,
         confidence_threshold: float = config.REVIEW_THRESHOLD,
-        gk_weight_threshold: float = config.FEW_SHOT_GK_WEIGHT_THRESHOLD,
+        generic_keywords_weight_threshold: float = config.FEW_SHOT_GENERIC_KEYWORDS_WEIGHT_THRESHOLD,
+        generic_keywords_by_uid: dict[str, str] | None = None,
     ):
         self.registry = registry
         self.vector_store = vector_store
         self.top_k = top_k
         self.confidence_threshold = confidence_threshold
-        self.gk_weight_threshold = gk_weight_threshold
+        self.generic_keywords_weight_threshold = generic_keywords_weight_threshold
+        self.generic_keywords_by_uid = generic_keywords_by_uid or {}
 
     def evaluate_neighbors(
         self,
         neighbor_hits: list[dict[str, Any]],
     ) -> tuple[str, float, list[str], str]:
-        """Computes cosine-weighted class probabilities and ML-kNN GKs from top-k neighbors."""
+        """Computes cosine-weighted class probabilities and ML-kNN generic keywords from top-k neighbors."""
         if not neighbor_hits:
             return "", 0.0, [], "few-shot"
 
         sims = []
-        bts = []
-        gks_per_hit = []
+        basic_types = []
+        generic_keywords_per_hit = []
+        generic_keywords_lookup = getattr(self, "generic_keywords_by_uid", None) or {}
 
         for hit in neighbor_hits:
             score = float(hit.get("_qdrant_score_", 0.0))
             sims.append(max(0.0, score))
 
-            bt = str(hit.get("basictype") or hit.get("BasicType") or "").strip()
-            bts.append(bt)
+            basic_type = str(hit.get("basic_type") or "").strip()
+            basic_types.append(basic_type)
 
-            raw_gk = str(
-                hit.get("Generic keywords")
-                or hit.get("GenericKeywords")
-                or hit.get("generic_keywords")
+            raw_generic_keywords = str(
+                hit.get("generic_keywords")
+                or generic_keywords_lookup.get(str(hit.get("db_uid") or ""), "")
                 or ""
             )
-            gks_per_hit.append([tag.strip() for tag in raw_gk.split(",") if tag.strip()])
+            generic_keywords_per_hit.append(
+                [tag.strip() for tag in raw_generic_keywords.split(",") if tag.strip()]
+            )
 
         total_sim = sum(sims)
         if total_sim <= 1e-9:
             return "", 0.0, [], "few-shot"
 
         class_sim_sums: dict[str, float] = {}
-        for bt, sim in zip(bts, sims):
-            if bt:
-                class_sim_sums[bt] = class_sim_sums.get(bt, 0.0) + sim
+        for basic_type, sim in zip(basic_types, sims):
+            if basic_type:
+                class_sim_sums[basic_type] = class_sim_sums.get(basic_type, 0.0) + sim
 
         few_shot_class_probs: dict[str, float] = {}
         all_class_probs: dict[str, float] = {}
 
-        for bt, sim_sum in class_sim_sums.items():
+        for basic_type, sim_sum in class_sim_sums.items():
             prob = sim_sum / total_sim
-            all_class_probs[bt] = prob
-            if self.registry.get_tier(bt) == ClassLifecycleTier.TIER_2_FEW_SHOT:
-                few_shot_class_probs[bt] = prob
+            all_class_probs[basic_type] = prob
+            if self.registry.get_tier(basic_type) == ClassLifecycleTier.TIER_2_FEW_SHOT:
+                few_shot_class_probs[basic_type] = prob
 
         if few_shot_class_probs:
-            best_bt = max(few_shot_class_probs.items(), key=lambda x: x[1])[0]
-            best_prob = few_shot_class_probs[best_bt]
+            best_basic_type = max(few_shot_class_probs.items(), key=lambda x: x[1])[0]
+            best_prob = few_shot_class_probs[best_basic_type]
         elif all_class_probs:
-            best_bt = max(all_class_probs.items(), key=lambda x: x[1])[0]
-            best_prob = all_class_probs[best_bt]
+            best_basic_type = max(all_class_probs.items(), key=lambda x: x[1])[0]
+            best_prob = all_class_probs[best_basic_type]
         else:
-            best_bt = ""
+            best_basic_type = ""
             best_prob = 0.0
 
-        gk_weights: dict[str, float] = {}
-        for gks, sim in zip(gks_per_hit, sims):
-            for kw in gks:
-                gk_weights[kw] = gk_weights.get(kw, 0.0) + sim
+        generic_keyword_weights: dict[str, float] = {}
+        for generic_keywords, sim in zip(generic_keywords_per_hit, sims):
+            for kw in generic_keywords:
+                generic_keyword_weights[kw] = generic_keyword_weights.get(kw, 0.0) + sim
 
-        propagated_gks = [
+        propagated_generic_keywords = [
             kw
-            for kw, weight_sum in sorted(gk_weights.items(), key=lambda x: -x[1])
-            if (weight_sum / total_sim) >= self.gk_weight_threshold
+            for kw, weight_sum in sorted(generic_keyword_weights.items(), key=lambda x: -x[1])
+            if (weight_sum / total_sim) >= self.generic_keywords_weight_threshold
         ]
 
-        return best_bt, best_prob, propagated_gks, "few-shot"
+        return best_basic_type, best_prob, propagated_generic_keywords, "few-shot"
 
     def predict(self, dense_vec: np.ndarray, domain: str) -> tuple[str, float, list[str], str]:
         """Queries Qdrant for nearest neighbors and executes Tier 2 few-shot matching."""
@@ -714,11 +765,11 @@ class ColdStartRouter:
             few_shot_threshold=few_shot_threshold,
         )
 
-        bt_descs = descriptions.get("bt_descriptions", {})
-        registered_bts = list(bt_descs.keys())
+        basic_type_descs = descriptions.get("basic_type_descriptions", {})
+        registered_basic_types = list(basic_type_descs.keys())
         self.registry.sync_from_catalog(
-            registered_bts=registered_bts,
-            descriptions=bt_descs,
+            registered_basic_types=registered_basic_types,
+            descriptions=basic_type_descs,
             cat_df=cat_df,
             embed_engine=embed_engine,
         )
@@ -726,15 +777,19 @@ class ColdStartRouter:
         self.tier1_zero_shot = Tier1ZeroShotClassifier(
             embed_engine=embed_engine,
             registry=self.registry,
-            confidence_threshold=config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD,
+            confidence_threshold=config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD,
             rerank_engine=self.rerank_engine,
+        )
+        self.generic_keywords_by_uid = build_generic_keywords_by_uid(
+            cat_df, domain=domain, cache_dir=self.cache_dir
         )
         self.tier2_few_shot = Tier2FewShotClassifier(
             registry=self.registry,
             vector_store=vector_store,
             top_k=15,
             confidence_threshold=config.REVIEW_THRESHOLD,
-            gk_weight_threshold=0.35,
+            generic_keywords_weight_threshold=0.35,
+            generic_keywords_by_uid=self.generic_keywords_by_uid,
         )
         self.tier3_centroid = Tier3CentroidClassifier(
             registry=self.registry,
@@ -765,21 +820,24 @@ class ColdStartRouter:
             if c_conf >= config.AUTO_THRESHOLD:
                 return c_tag, c_conf, c_source, []
 
-        few_shot_tag, few_shot_conf, few_shot_gks, few_shot_src = self.tier2_few_shot.predict(
-            dense_vec, domain=self.domain
-        )
+        (
+            few_shot_tag,
+            few_shot_conf,
+            few_shot_generic_keywords,
+            few_shot_src,
+        ) = self.tier2_few_shot.predict(dense_vec, domain=self.domain)
         if (
             few_shot_tag
             and self.registry.get_tier(few_shot_tag) == ClassLifecycleTier.TIER_2_FEW_SHOT
             and few_shot_conf >= config.REVIEW_THRESHOLD
         ):
-            return few_shot_tag, few_shot_conf, few_shot_src, few_shot_gks
+            return few_shot_tag, few_shot_conf, few_shot_src, few_shot_generic_keywords
 
         if sku_name and self.registry.zero_shot_classes:
             zs_tag, zs_conf, zs_source = self.tier1_zero_shot.predict(
                 sku_name, sku_description, query_dense=dense_vec
             )
-            if zs_conf >= config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD and zs_tag:
+            if zs_conf >= config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD and zs_tag:
                 return zs_tag, zs_conf, zs_source, []
 
         if self.registry.warm_centroids.shape[0] > 0:
@@ -788,7 +846,7 @@ class ColdStartRouter:
                 return c_tag, c_conf, c_source, []
 
         if few_shot_tag and few_shot_conf >= config.REVIEW_THRESHOLD:
-            return few_shot_tag, few_shot_conf, few_shot_src, few_shot_gks
+            return few_shot_tag, few_shot_conf, few_shot_src, few_shot_generic_keywords
 
         return "", 0.0, "zero-shot", []
 
@@ -831,15 +889,15 @@ class ColdStartRouter:
 
         still_unresolved = []
         for list_idx, orig_idx in enumerate(unresolved_indices):
-            fs_tag, fs_conf, fs_gks, fs_src = few_shot_results[list_idx]
+            fs_tag, fs_conf, fs_generic_keywords, fs_src = few_shot_results[list_idx]
             if (
                 fs_tag
                 and self.registry.get_tier(fs_tag) == ClassLifecycleTier.TIER_2_FEW_SHOT
                 and fs_conf >= config.REVIEW_THRESHOLD
             ):
-                results[orig_idx] = (fs_tag, fs_conf, fs_src, fs_gks)
+                results[orig_idx] = (fs_tag, fs_conf, fs_src, fs_generic_keywords)
             else:
-                still_unresolved.append((orig_idx, fs_tag, fs_conf, fs_gks, fs_src))
+                still_unresolved.append((orig_idx, fs_tag, fs_conf, fs_generic_keywords, fs_src))
 
         if still_unresolved and self.registry.zero_shot_classes:
             zs_names = [sku_names[idx] for idx, _, _, _, _ in still_unresolved]
@@ -852,16 +910,18 @@ class ColdStartRouter:
         else:
             zs_preds = [("", 0.0, "zero-shot")] * len(still_unresolved)
 
-        for list_idx, (orig_idx, fs_tag, fs_conf, fs_gks, fs_src) in enumerate(still_unresolved):
+        for list_idx, (orig_idx, fs_tag, fs_conf, fs_generic_keywords, fs_src) in enumerate(
+            still_unresolved
+        ):
             zs_tag, zs_conf, zs_src = zs_preds[list_idx]
 
-            if zs_conf >= config.BT_ZERO_SHOT_CONFIDENCE_THRESHOLD and zs_tag:
+            if zs_conf >= config.BASIC_TYPE_ZERO_SHOT_CONFIDENCE_THRESHOLD and zs_tag:
                 results[orig_idx] = (zs_tag, zs_conf, zs_src, [])
             elif warm_preds and warm_preds[orig_idx][1] >= config.REVIEW_THRESHOLD:
                 c_tag, c_conf, c_src = warm_preds[orig_idx]
                 results[orig_idx] = (c_tag, c_conf, c_src, [])
             elif fs_tag and fs_conf >= config.REVIEW_THRESHOLD:
-                results[orig_idx] = (fs_tag, fs_conf, fs_src, fs_gks)
+                results[orig_idx] = (fs_tag, fs_conf, fs_src, fs_generic_keywords)
             else:
                 results[orig_idx] = ("", 0.0, "zero-shot", [])
 

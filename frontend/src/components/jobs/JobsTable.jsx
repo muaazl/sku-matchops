@@ -91,13 +91,12 @@ export function JobsTable({
             </StyledTableRow>
           ) : (
             jobs.map((row) => {
-              const isUpload = row.task === 'upload' || row.type === 'upload';
-              const canCancel = ['running', 'queued'].includes(row.status) && !isUpload;
+              const canCancel = ['running', 'queued'].includes(row.status);
               return (
                 <StyledTableRow
                   key={row.id}
                   hover
-                  onClick={() => onRowClick(row, isUpload)}
+                  onClick={() => onRowClick(row)}
                   sx={{ cursor: 'pointer', transition: 'background-color 150ms ease' }}
                 >
                   <TableCell sx={{ fontFamily: 'monospace', fontWeight: 600, fontSize: '0.85rem' }}>{row.id}</TableCell>
@@ -149,18 +148,16 @@ export function JobsTable({
                           </IconButton>
                         </span>
                       </Tooltip>
-                      {!isUpload && (
-                        <Tooltip title="Retry job">
-                          <IconButton
-                            aria-label="Retry job"
-                            size="small"
-                            disabled={isRetrying}
-                            onClick={() => onRetryClick(row.id)}
-                          >
-                            <Replay sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                      )}
+                      <Tooltip title="Retry job">
+                        <IconButton
+                          aria-label="Retry job"
+                          size="small"
+                          disabled={isRetrying}
+                          onClick={() => onRetryClick(row.id)}
+                        >
+                          <Replay sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Tooltip>
                     </Box>
                   </TableCell>
                 </StyledTableRow>

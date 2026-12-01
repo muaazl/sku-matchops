@@ -18,6 +18,7 @@ logger = logging.getLogger("matchops.repositories.job")
 
 # The job list endpoint never displays uploaded SKUs (~15 KB/job); detail and retry still read them.
 JOB_LIST_COLUMNS = ", ".join(c.name for c in jobs_table.columns if c.name != "input_skus_json")
+_EXCLUDE_UPLOAD_JOBS = "COALESCE(type, '') != 'upload'"
 
 
 def insert_queued_job_with_retry(
@@ -94,10 +95,13 @@ def mark_job_dispatch_failed(job_id: str, error_message: str) -> None:
 
 
 def fetch_job_by_id(job_id: str) -> dict[str, Any] | None:
-    """Fetches a full `jobs` row by ID."""
+    """Fetches a full `jobs` row by ID (excluding upload jobs)."""
     with get_engine().connect() as conn:
         row = (
-            conn.execute(text("SELECT * FROM jobs WHERE id = :id"), {"id": job_id})
+            conn.execute(
+                text(f"SELECT * FROM jobs WHERE id = :id AND {_EXCLUDE_UPLOAD_JOBS}"),
+                {"id": job_id},
+            )
             .mappings()
             .fetchone()
         )
@@ -114,7 +118,7 @@ def _build_job_filter_clauses(
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    clauses: list[str] = []
+    clauses: list[str] = [_EXCLUDE_UPLOAD_JOBS]
     params: dict[str, Any] = {}
 
     if status:
@@ -182,7 +186,11 @@ def fetch_recent_jobs(limit: int = 25) -> list[dict[str, Any]]:
     with get_engine().connect() as conn:
         rows = (
             conn.execute(
-                text(f"SELECT {JOB_LIST_COLUMNS} FROM jobs ORDER BY started_at DESC LIMIT :limit"),
+                text(
+                    f"SELECT {JOB_LIST_COLUMNS} FROM jobs "
+                    f"WHERE {_EXCLUDE_UPLOAD_JOBS} "
+                    "ORDER BY started_at DESC LIMIT :limit"
+                ),
                 {"limit": limit},
             )
             .mappings()
@@ -390,12 +398,12 @@ def mark_job_failed_or_cancelled(
     error_message: str,
     duration_minutes: float = 0.0,
     is_cancelled: bool = False,
-) -> None:
+) -> int:
     """Marks a job (and its originating batch, if any) failed or cancelled."""
     status = "cancelled" if is_cancelled else "failed"
     current_stage = "cancelled" if is_cancelled else "failed"
     with get_engine().begin() as conn:
-        conn.execute(
+        res = conn.execute(
             text(
                 """
                 UPDATE jobs SET
@@ -416,6 +424,7 @@ def mark_job_failed_or_cancelled(
             },
         )
         update_batch_status(job_id, status, conn=conn)
+    return int(res.rowcount or 0)
 
 
 def fetch_stale_live_job_ids(live_job_ids: list[str]) -> set[str]:
@@ -461,12 +470,13 @@ def aggregate_job_status_counts() -> tuple[int, int, int]:
     with get_engine().connect() as conn:
         row = conn.execute(
             text(
-                """
+                f"""
                 SELECT
                     COUNT(*) FILTER (WHERE status IN ('queued', 'running')) AS active_jobs,
                     COUNT(*) FILTER (WHERE status = 'completed' AND started_at >= now() - interval '7 days') AS completed_7d,
                     COUNT(*) FILTER (WHERE status = 'failed' AND started_at >= now() - interval '7 days') AS failed_7d
                 FROM jobs
+                WHERE {_EXCLUDE_UPLOAD_JOBS}
                 """
             )
         ).fetchone()

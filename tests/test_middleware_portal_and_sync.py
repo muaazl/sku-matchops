@@ -43,6 +43,14 @@ def _build_middleware_app():
     def match_post(payload: dict):
         return {"ok": True, "secret_token": "raw-secret"}
 
+    @app.post("/upload")
+    def upload_post(payload: dict):
+        return {"job_id": "upload-1", "status": "queued"}
+
+    @app.patch("/upload/{job_id}")
+    def upload_patch(job_id: str, payload: dict):
+        return {"status": "running"}
+
     return app
 
 
@@ -86,6 +94,9 @@ def test_audit_logging_middleware_filters_and_redacts():
             json={"skus": ["Milk"], "api_token": "tok123"},
         )
         assert res.status_code == 200
+
+        assert c.post("/upload", json={"skus": [{"Name": "Milk"}]}).status_code == 200
+        assert c.patch("/upload/upload-1", json={"status": "running"}).status_code == 200
 
     assert len(recorded) == 1
     row = recorded[0]
@@ -223,10 +234,10 @@ def test_sync_catalog_to_database_incremental_diff(pg, tmp_path, monkeypatch):
         )
         cat_df2, brand_df2 = catalog_sync.sync_catalog_to_database(domain="market")
 
-        assert set(cat_df2["Name"]) == {"Anchor Butter 200g", "Milo 400g"}
-        anchor_row = cat_df2[cat_df2["Name"] == "Anchor Butter 200g"].iloc[0]
-        assert anchor_row["Price"] == 920.0
-        assert set(brand_df2["Brand Name"]) == {"Anchor", "Nestle"}
+        assert set(cat_df2["name"]) == {"Anchor Butter 200g", "Milo 400g"}
+        anchor_row = cat_df2[cat_df2["name"] == "Anchor Butter 200g"].iloc[0]
+        assert anchor_row["price"] == 920.0
+        assert set(brand_df2["name"]) == {"Anchor", "Nestle"}
     finally:
         with pg.begin() as conn:
             conn.execute(text("TRUNCATE catalog_items, brand_flavors RESTART IDENTITY CASCADE"))

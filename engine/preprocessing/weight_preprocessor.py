@@ -1,4 +1,4 @@
-"""Tabular row normalization, price parsing, stable row/DataFrame hashing, and weight/BT consensus helpers."""
+"""Tabular row normalization, price parsing, stable row/DataFrame hashing, and weight/basic type consensus helpers."""
 
 from __future__ import annotations
 
@@ -50,20 +50,20 @@ def is_missing_scalar(val: Any) -> bool:
 
 
 def calculate_row_hash(row: Any, domain: str = config.DOMAIN_MARKET) -> str:
-    """Generates a stable SHA-256 hash for a single catalog row."""
+    """Generates a stable SHA-256 hash for a single canonical catalog row."""
     row_dict = row if isinstance(row, dict) else row.to_dict()
-    cols = ["Name", "basictype", "Generic keywords", "Price", "Description", "SellerCategory"]
+    cols = ["name", "basic_type", "generic_keywords", "price", "description", "seller_category"]
     if domain == config.DOMAIN_FOOD:
-        cols.extend(["region", "Flavor"])
+        cols.extend(["region", "flavor"])
     else:
-        cols.extend(["category", "Brand"])
+        cols.extend(["category", "brand"])
 
     cleaned: dict[str, str] = {}
     for col in cols:
         val = row_dict.get(col, "")
-        if pd.isna(val) or val is None:
+        if is_missing_scalar(val):
             val = ""
-        elif col == "Price":
+        elif col == "price":
             parsed = clean_price_value(val)
             val = f"{parsed:.2f}" if parsed is not None else ""
         elif isinstance(val, (int, float)):
@@ -77,35 +77,35 @@ def calculate_row_hash(row: Any, domain: str = config.DOMAIN_MARKET) -> str:
 
 
 def calculate_dataframe_hash(df: pd.DataFrame, domain: str = config.DOMAIN_MARKET) -> str | None:
-    """Stable, cross-session deterministic hash of catalog DataFrame content."""
+    """Stable, cross-session deterministic hash of canonical catalog DataFrame content."""
     if df is None or df.empty:
         return None
 
-    cols = ["Name", "basictype", "Generic keywords", "Price", "Description", "SellerCategory"]
+    cols = ["name", "basic_type", "generic_keywords", "price", "description", "seller_category"]
     if domain == config.DOMAIN_FOOD:
-        cols.extend(["region", "Flavor"])
+        cols.extend(["region", "flavor"])
     else:
-        cols.extend(["category", "Brand"])
+        cols.extend(["category", "brand"])
 
     existing_cols = [c for c in cols if c in df.columns]
     temp_df = df[existing_cols].copy()
-    temp_df = temp_df[temp_df["Name"].astype(str).str.strip() != ""]
-    temp_df = temp_df[temp_df["Name"].notna()]
+    temp_df = temp_df[temp_df["name"].astype(str).str.strip() != ""]
+    temp_df = temp_df[temp_df["name"].notna()]
 
     for col in temp_df.columns:
-        if col == "Price":
+        if col == "price":
             temp_df[col] = pd.to_numeric(temp_df[col], errors="coerce").fillna(0.0).round(2)
         else:
             temp_df[col] = temp_df[col].astype(str).str.strip().str.lower()
 
-    temp_df = temp_df.sort_values(by="Name").reset_index(drop=True)
+    temp_df = temp_df.sort_values(by="name").reset_index(drop=True)
     return hashlib.sha256(temp_df.to_json(orient="records").encode("utf-8")).hexdigest()
 
 
 def populate_basic_nlp_features(df: pd.DataFrame) -> pd.DataFrame:
     """Computes clean_text, weight_val, token_count, and clean_no_weights on a DataFrame."""
     df["clean_text"] = (
-        df["Name"]
+        df["name"]
         .fillna("")
         .astype(str)
         .apply(lambda x: normalize_sku_text(standardize_sku_units(x)))
@@ -116,43 +116,47 @@ def populate_basic_nlp_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def resolve_bt_consensus_indices(
+def resolve_basic_type_consensus_indices(
     raw_catalog: pd.DataFrame | list[dict],
     cand_indices: list[int],
-    conf_bt: str | None = None,
-    cat_bts_lower: list[str] | None = None,
+    conf_basic_type: str | None = None,
+    cat_basic_types_lower: list[str] | None = None,
 ) -> list[int]:
     """
-    Filters catalog candidate indices tied on exact or token-sorted text to a consistent BasicType.
+    Filters catalog candidate indices tied on exact or token-sorted text to a consistent Basic Type.
     """
     if not cand_indices or len(cand_indices) <= 1:
         return list(cand_indices)
 
-    bts: list[str] = []
-    bt_counts: dict[str, int] = {}
+    basic_types: list[str] = []
+    basic_type_counts: dict[str, int] = {}
     for idx in cand_indices:
-        if cat_bts_lower is not None and idx < len(cat_bts_lower):
-            bt = cat_bts_lower[idx]
+        if cat_basic_types_lower is not None and idx < len(cat_basic_types_lower):
+            basic_type = cat_basic_types_lower[idx]
         else:
             row = get_catalog_row(raw_catalog, idx)
-            bt = str(row.get("basictype", row.get("BasicType", "")) or "").strip().lower()
-        bts.append(bt)
-        if bt:
-            bt_counts[bt] = bt_counts.get(bt, 0) + 1
+            basic_type = str(row.get("basic_type", "") or "").strip().lower()
+        basic_types.append(basic_type)
+        if basic_type:
+            basic_type_counts[basic_type] = basic_type_counts.get(basic_type, 0) + 1
 
-    if not bt_counts:
+    if not basic_type_counts:
         return list(cand_indices)
 
-    majority_bt = max(bt_counts.items(), key=lambda item: item[1])[0]
-    majority_count = bt_counts[majority_bt]
+    majority_basic_type = max(basic_type_counts.items(), key=lambda item: item[1])[0]
+    majority_count = basic_type_counts[majority_basic_type]
 
-    if conf_bt:
-        conf_bt_norm = conf_bt.strip().lower()
-        bt_matched = [idx for idx, bt in zip(cand_indices, bts) if bt == conf_bt_norm]
-        if bt_matched and majority_count < 3 * len(bt_matched):
-            return bt_matched
+    if conf_basic_type:
+        conf_basic_type_norm = conf_basic_type.strip().lower()
+        matched_indices = [
+            idx for idx, val in zip(cand_indices, basic_types) if val == conf_basic_type_norm
+        ]
+        if matched_indices and majority_count < 3 * len(matched_indices):
+            return matched_indices
 
-    majority_indices = [idx for idx, bt in zip(cand_indices, bts) if bt == majority_bt]
+    majority_indices = [
+        idx for idx, val in zip(cand_indices, basic_types) if val == majority_basic_type
+    ]
     return majority_indices or list(cand_indices)
 
 

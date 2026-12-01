@@ -8,6 +8,8 @@ from typing import Any
 
 import pandas as pd
 
+from engine.preprocessing.text_normalizer import parse_tag_set
+
 
 @functools.lru_cache(maxsize=32)
 def _compile_sorted_terms_pattern(sorted_terms: tuple[str, ...]) -> re.Pattern | None:
@@ -82,11 +84,8 @@ def build_food_flavors_info(
     if brands_df is None or brands_df.empty:
         return {}, set(), set(), set(), {}
 
-    cols = list(brands_df.columns)
-    name_col = (
-        "Flavor Name" if "Flavor Name" in cols else ("Brand Name" if "Brand Name" in cols else "")
-    )
-    if not name_col:
+    cols = set(brands_df.columns)
+    if "name" not in cols:
         return {}, set(), set(), set(), {}
 
     flavors_dict: dict[str, str] = {}
@@ -95,15 +94,15 @@ def build_food_flavors_info(
     seafood_flavors: set[str] = set()
     flavor_categories: dict[str, tuple[bool, bool, bool]] = {}
 
-    names = brands_df[name_col].tolist()
-    is_meats = brands_df["Is_Meat"].tolist() if "Is_Meat" in cols else [False] * len(brands_df)
+    names = brands_df["name"].tolist()
+    is_meats = brands_df["is_meat"].tolist() if "is_meat" in cols else [False] * len(brands_df)
     is_vegs = (
-        brands_df["Is_Vegetable"].tolist() if "Is_Vegetable" in cols else [False] * len(brands_df)
+        brands_df["is_vegetable"].tolist() if "is_vegetable" in cols else [False] * len(brands_df)
     )
     is_seafoods = (
-        brands_df["Is_Seafood"].tolist() if "Is_Seafood" in cols else [False] * len(brands_df)
+        brands_df["is_seafood"].tolist() if "is_seafood" in cols else [False] * len(brands_df)
     )
-    aliases_list = brands_df["Aliases"].tolist() if "Aliases" in cols else [""] * len(brands_df)
+    aliases_list = brands_df["aliases"].tolist() if "aliases" in cols else [""] * len(brands_df)
 
     for raw_name, raw_meat, raw_veg, raw_seafood, raw_alias in zip(
         names, is_meats, is_vegs, is_seafoods, aliases_list
@@ -148,29 +147,25 @@ def build_food_flavors_info(
 def triage_input_flavors(
     flavor_resolver: Any,
     flavor_categories: dict[str, tuple[bool, bool, bool]],
-    extracted_entities: dict | None,
+    input_flavors: set[str] | list[str] | None,
     matched_row: Any,
 ) -> tuple[set[str], set[str], set[str]]:
     """
-    Resolves input flavor entities (falling back to matched catalog row entities), then splits
+    Resolves input flavor tokens (falling back to matched catalog row `flavor`), then splits
     them into (input_meats, input_seafoods, input_vegs).
     """
-    input_flavors: set[str] = set()
-    if extracted_entities and isinstance(extracted_entities, dict):
-        input_flavors.update(x.lower() for x in extracted_entities.get("flavor", set()) if x)
-    if not input_flavors:
-        cat_ents = matched_row.get("entities")
-        if isinstance(cat_ents, dict):
-            input_flavors.update(x.lower() for x in cat_ents.get("flavor", set()) if x)
+    flavors_to_resolve = parse_tag_set(input_flavors)
+    if not flavors_to_resolve and matched_row is not None:
+        flavors_to_resolve = parse_tag_set(matched_row.get("flavor"))
 
     if callable(flavor_resolver):
-        resolved_input_flavors = flavor_resolver(input_flavors)
+        resolved_input_flavors = flavor_resolver(flavors_to_resolve)
     elif hasattr(flavor_resolver, "resolve_flavors"):
-        resolved_input_flavors = flavor_resolver.resolve_flavors(input_flavors)
+        resolved_input_flavors = flavor_resolver.resolve_flavors(flavors_to_resolve)
     elif hasattr(flavor_resolver, "_resolve_flavors"):
-        resolved_input_flavors = flavor_resolver._resolve_flavors(input_flavors)
+        resolved_input_flavors = flavor_resolver._resolve_flavors(flavors_to_resolve)
     else:
-        resolved_input_flavors = input_flavors
+        resolved_input_flavors = flavors_to_resolve
 
     input_meats = {
         f

@@ -8,11 +8,11 @@ from engine.preprocessing.taxonomy_preprocessor import check_conflicting_dish_ta
 
 SEAFOOD_RULE_ID = "test_audit_seafood"
 
-# Production "Rule 1": seafood dishes get the 'Seafood' GK unless they are short eats,
+# Production "Rule 1": seafood dishes get the 'Seafood' Generic Keyword unless they are short eats,
 # already say "Seafood", or also contain land meat.
 SEAFOOD_CONDITIONS = [
     (1, "flavor_is", "seafood", 0),
-    (2, "gk_contains", "Short Eats", 1),
+    (2, "generic_keywords_contains", "Short Eats", 1),
     (3, "sku_contains", "Seafood", 1),
     (4, "flavor_is", "meat", 1),
 ]
@@ -28,8 +28,8 @@ def seafood_rule():
                 "rule_id": SEAFOOD_RULE_ID,
                 "domain": "food",
                 "priority": 1,
-                "description": "Seafood GK",
-                "reasoning": "Seafood dishes get the Seafood GK",
+                "description": "Seafood Generic Keyword",
+                "reasoning": "Seafood dishes get the Seafood Generic Keyword",
                 "condition_logic": "AND",
                 "conditions": [
                     {
@@ -40,7 +40,7 @@ def seafood_rule():
                     }
                     for g, t, v, n in SEAFOOD_CONDITIONS
                 ],
-                "actions": [{"action_type": "add_gk", "value": "Seafood"}],
+                "actions": [{"action_type": "add_generic_keyword", "value": "Seafood"}],
             }
         ]
     )
@@ -124,13 +124,13 @@ class TestAuditAlignment:
             category=sku["category"],
         )["final_output"]
 
-        assert proc_clf["suggested_bt"] == audit_clf["suggested_bt"]
-        assert proc_clf["suggested_gk"] == audit_clf["suggested_gk"]
+        assert proc_clf["suggested_basic_type"] == audit_clf["suggested_basic_type"]
+        assert proc_clf["suggested_generic_keywords"] == audit_clf["suggested_generic_keywords"]
         assert proc_clf["suggested_region"] == audit_clf["suggested_region"]
 
-        # Ensure Chop Suey is NOT in suggested GK
-        assert "Chop Suey" not in proc_clf["suggested_gk"]
-        assert "Chop Suey" not in audit_clf["suggested_gk"]
+        # Ensure Chop Suey is NOT in suggested Generic Keywords
+        assert "Chop Suey" not in proc_clf["suggested_generic_keywords"]
+        assert "Chop Suey" not in audit_clf["suggested_generic_keywords"]
 
     def test_pipeline_parity_audit_vs_processor(self):
         sku = {
@@ -154,11 +154,11 @@ class TestAuditAlignment:
         assert proc_pip["score"] == audit_pip["score"]
         assert 0.0 <= proc_pip["score"] <= 1.0
         assert proc_pip["status"] == audit_pip["status"]
-        assert proc_pip["suggested_bt"] == audit_pip["suggested_bt"]
-        assert proc_pip["suggested_gk"] == audit_pip["suggested_gk"]
+        assert proc_pip["suggested_basic_type"] == audit_pip["suggested_basic_type"]
+        assert proc_pip["suggested_generic_keywords"] == audit_pip["suggested_generic_keywords"]
         assert proc_pip["suggested_region"] == audit_pip["suggested_region"]
 
-    def test_gk_classifier_parity_audit_vs_processor(self):
+    def test_generic_keywords_classifier_parity_audit_vs_processor(self):
         sku = {
             "name": "Devilled Chicken Burger",
             "description": "",
@@ -176,11 +176,11 @@ class TestAuditAlignment:
         )
         audit_clf = audit_full["final_output"]
 
-        assert proc_clf["suggested_bt"] == audit_clf["suggested_bt"]
-        assert proc_clf["suggested_gk"] == audit_clf["suggested_gk"]
+        assert proc_clf["suggested_basic_type"] == audit_clf["suggested_basic_type"]
+        assert proc_clf["suggested_generic_keywords"] == audit_clf["suggested_generic_keywords"]
         assert proc_clf["suggested_region"] == audit_clf["suggested_region"]
-        assert 0.0 <= proc_clf["bt_confidence"] <= 1.0
-        assert 0.0 <= proc_clf["gk_confidence"] <= 1.0
+        assert 0.0 <= proc_clf["basic_type_confidence"] <= 1.0
+        assert 0.0 <= proc_clf["generic_keywords_confidence"] <= 1.0
 
     def test_matcher_parity_audit_vs_processor(self):
         sku = {
@@ -202,8 +202,8 @@ class TestAuditAlignment:
         assert proc_res["matched_catalog_name"] == audit_res["matched_catalog_name"]
         assert proc_res["score"] == audit_res["score"]
         assert proc_res["status"] == audit_res["status"]
-        assert proc_res["suggested_bt"] == audit_res["suggested_bt"]
-        assert proc_res["suggested_gk"] == audit_res["suggested_gk"]
+        assert proc_res["suggested_basic_type"] == audit_res["suggested_basic_type"]
+        assert proc_res["suggested_generic_keywords"] == audit_res["suggested_generic_keywords"]
         assert proc_res["suggested_region"] == audit_res["suggested_region"]
 
     def test_chicken_noodles_mix_description_resolution(self):
@@ -228,8 +228,8 @@ class TestAuditAlignment:
         assert proc_res["matched_catalog_name"] == audit_res["matched_catalog_name"]
         assert proc_res["score"] == audit_res["score"]
         assert proc_res["status"] == audit_res["status"]
-        assert proc_res["suggested_bt"] == audit_res["suggested_bt"]
-        assert proc_res["suggested_gk"] == audit_res["suggested_gk"]
+        assert proc_res["suggested_basic_type"] == audit_res["suggested_basic_type"]
+        assert proc_res["suggested_generic_keywords"] == audit_res["suggested_generic_keywords"]
 
 
 def test_tagger_reranker_status_and_audit_matcher_exact_bypass_without_qdrant(monkeypatch):
@@ -252,10 +252,10 @@ def test_tagger_reranker_status_and_audit_matcher_exact_bypass_without_qdrant(mo
     fake_pipeline.raw_catalog = pd.DataFrame(
         [
             {
-                "Name": "Plain Item",
+                "name": "Plain Item",
                 "clean_text": "plain item",
-                "basictype": "General",
-                "Generic keywords": "General",
+                "basic_type": "General",
+                "generic_keywords": "General",
                 "category": "Misc",
                 "weight_val": (None, None, None),
             }
@@ -282,4 +282,10 @@ def test_tagger_reranker_status_and_audit_matcher_exact_bypass_without_qdrant(mo
     )
     assert audit["final_output"]["matched_catalog_name"] == "Plain Item"
     assert audit["final_output"]["score"] == 1.0
+    assert audit["final_output"]["basic_type_confidence"] == 1.0
+    assert audit["final_output"]["generic_keywords_confidence"] == 1.0
+    assert audit["final_output"]["region_confidence"] == 1.0
+    assert audit["final_output"]["basic_type_status"] == "High Confidence"
+    assert audit["final_output"]["generic_keywords_status"] == "High Confidence"
+    assert audit["final_output"]["region_status"] == "High Confidence"
     assert "stage7_template_enrichment" in audit

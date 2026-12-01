@@ -9,8 +9,8 @@ class RuleConditionModel(BaseModel):
     condition_group: int = Field(..., ge=1)
     condition_type: Literal[
         "sku_contains",
-        "bt_is",
-        "gk_contains",
+        "basic_type_is",
+        "generic_keywords_contains",
         "category_contains",
         "region_is",
         "price_below",
@@ -25,9 +25,9 @@ class RuleConditionModel(BaseModel):
 
 class RuleActionModel(BaseModel):
     action_type: Literal[
-        "set_bt",
-        "add_gk",
-        "remove_gk",
+        "set_basic_type",
+        "add_generic_keyword",
+        "remove_generic_keyword",
         "set_region",
         "set_category",
     ]

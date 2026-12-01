@@ -108,31 +108,25 @@ def stage_timings_map(res: dict[str, Any]) -> dict[str, float]:
 
 
 def result_to_pipeline_proto(item: dict[str, Any]) -> pb2.PipelineResultItem:
-    entities = item.get("input_entities") or {}
-    reg_conf = item.get("region_confidence")
-    if reg_conf is None:
-        reg_conf = item.get("category_confidence", 0.0)
     return pb2.PipelineResultItem(
         matched_catalog_name=str(item.get("matched_catalog_name") or ""),
         score=float(item.get("score") or 0.0),
         status=str(item.get("status") or ""),
         logic_notes=str(item.get("logic_notes") or ""),
-        suggested_bt=str(item.get("suggested_bt") or ""),
-        bt_confidence=float(item.get("bt_confidence") or 0.0),
-        bt_status=str(item.get("bt_status") or ""),
-        bt_source=str(item.get("bt_source") or ""),
-        model=str(item.get("model") or "logreg"),
-        bt_model=str(item.get("bt_model") or "logreg"),
-        suggested_gk=str(item.get("suggested_gk") or ""),
-        gk_confidence=float(item.get("gk_confidence") or 0.0),
-        gk_status=str(item.get("gk_status") or ""),
+        suggested_basic_type=str(item.get("suggested_basic_type") or ""),
+        basic_type_confidence=float(item.get("basic_type_confidence") or 0.0),
+        basic_type_status=str(item.get("basic_type_status") or ""),
+        basic_type_source=str(item.get("basic_type_source") or ""),
+        suggested_generic_keywords=str(item.get("suggested_generic_keywords") or ""),
+        generic_keywords_confidence=float(item.get("generic_keywords_confidence") or 0.0),
+        generic_keywords_status=str(item.get("generic_keywords_status") or ""),
         suggested_region=str(item.get("suggested_region") or ""),
-        region_confidence=float(reg_conf or 0.0),
+        region_confidence=float(item.get("region_confidence") or 0.0),
         region_status=str(item.get("region_status") or ""),
         region_source=str(item.get("region_source") or ""),
         rules_applied=str(item.get("rules_applied") or ""),
         pipeline_source=str(item.get("pipeline_source") or ""),
-        extracted_flavors=[str(x) for x in (entities.get("flavor") or [])],
-        extracted_brands=[str(x) for x in (entities.get("brand") or [])],
+        extracted_flavors=[str(x) for x in (item.get("extracted_flavors") or [])],
+        extracted_brands=[str(x) for x in (item.get("extracted_brands") or [])],
         sku_name=str(item.get("sku_name") or ""),
     )

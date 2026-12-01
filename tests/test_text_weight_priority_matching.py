@@ -23,22 +23,25 @@ class TestTextWeightPriorityMatching:
         input_clean = "smak hot spicy mixture 150 g"
         input_no_weights = "smak hot spicy mixture"
         input_w_data = (150.0, "g", "solid")
-        input_entities = {"brand": {"smak"}, "flavor": {"hot", "spicy"}}
+        input_brands = {"smak"}
+        input_flavors = {"hot", "spicy"}
 
         # Candidate 1: Unrelated product with matching 150g weight ("Smak Spicy Bite 150g")
         cand_spicy_bite = {
-            "Name": "Smak Spicy Bite 150g",
+            "name": "Smak Spicy Bite 150g",
             "clean_text": "smak spicy bite 150 g",
             "clean_no_weights": "smak spicy bite",
             "weight_val": (150.0, "g", "solid"),
-            "entities": {"brand": {"smak"}, "flavor": {"spicy"}},
-            "basictype": "Snacks",
-            "Generic keywords": "",
+            "brand": "smak",
+            "flavor": "spicy",
+            "basic_type": "Snacks",
+            "generic_keywords": "",
         }
 
         score_sb, status_sb, reasons_sb = logic_gates.apply_logic_gates(
             input_clean=input_clean,
-            input_entities=input_entities,
+            input_brands=input_brands,
+            input_flavors=input_flavors,
             match_row=cand_spicy_bite,
             raw_ai_score=0.60,  # cosine reranker score
             input_price=0.0,
@@ -55,18 +58,20 @@ class TestTextWeightPriorityMatching:
 
         # Candidate 2: Similar product name with matching weight
         cand_spicy_mix = {
-            "Name": "Smak Spicy Hot Mixture 150g",
+            "name": "Smak Spicy Hot Mixture 150g",
             "clean_text": "smak spicy hot mixture 150 g",
             "clean_no_weights": "smak spicy hot mixture",
             "weight_val": (150.0, "g", "solid"),
-            "entities": {"brand": {"smak"}, "flavor": {"spicy", "hot"}},
-            "basictype": "Snacks",
-            "Generic keywords": "",
+            "brand": "smak",
+            "flavor": "spicy, hot",
+            "basic_type": "Snacks",
+            "generic_keywords": "",
         }
 
         score_sm, status_sm, reasons_sm = logic_gates.apply_logic_gates(
             input_clean=input_clean,
-            input_entities=input_entities,
+            input_brands=input_brands,
+            input_flavors=input_flavors,
             match_row=cand_spicy_mix,
             raw_ai_score=0.60,
             input_price=0.0,
@@ -84,21 +89,24 @@ class TestTextWeightPriorityMatching:
         input_clean = "smak hot spicy mixture 150 g"
         input_no_weights = "smak hot spicy mixture"
         input_w_data = (150.0, "g", "solid")
-        input_entities = {"brand": {"smak"}, "flavor": {"hot", "spicy"}}
+        input_brands = {"smak"}
+        input_flavors = {"hot", "spicy"}
 
         cand_200g = {
-            "Name": "Smak Hot & Spicy Mixture 200g",
+            "name": "Smak Hot & Spicy Mixture 200g",
             "clean_text": "smak hot spicy mixture 200 g",
             "clean_no_weights": "smak hot spicy mixture",
             "weight_val": (200.0, "g", "solid"),
-            "entities": {"brand": {"smak"}, "flavor": {"hot", "spicy"}},
-            "basictype": "Snacks",
-            "Generic keywords": "",
+            "brand": "smak",
+            "flavor": "hot, spicy",
+            "basic_type": "Snacks",
+            "generic_keywords": "",
         }
 
         score_200, status_200, reasons_200 = logic_gates.apply_logic_gates(
             input_clean=input_clean,
-            input_entities=input_entities,
+            input_brands=input_brands,
+            input_flavors=input_flavors,
             match_row=cand_200g,
             raw_ai_score=0.70,
             input_price=0.0,
@@ -119,19 +127,19 @@ class TestTextWeightPriorityMatching:
         catalog_df = pd.DataFrame(
             [
                 {
-                    "Name": "Smak Hot & Spicy Mixture 200g",
-                    "Brand": "Smak",
-                    "BasicType": "Snacks",
-                    "Generic keywords": "Mix",
+                    "name": "Smak Hot & Spicy Mixture 200g",
+                    "brand": "Smak",
+                    "basic_type": "Snacks",
+                    "generic_keywords": "Mix",
                     "clean_text": "smak hot spicy mixture 200 g",
                     "clean_no_weights": "smak hot spicy mixture",
                     "weight_val": (200.0, "g", "solid"),
                 },
                 {
-                    "Name": "Smak Hot & Spicy Mixture 150g",
-                    "Brand": "Smak",
-                    "BasicType": "Snacks",
-                    "Generic keywords": "Mix",
+                    "name": "Smak Hot & Spicy Mixture 150g",
+                    "brand": "Smak",
+                    "basic_type": "Snacks",
+                    "generic_keywords": "Mix",
                     "clean_text": "smak hot spicy mixture 150 g",
                     "clean_no_weights": "smak hot spicy mixture",
                     "weight_val": (150.0, "g", "solid"),
@@ -158,18 +166,18 @@ class TestTextWeightPriorityMatching:
         assert len(matcher.token_sorted_map[sorted_key]) == 2
 
         # 1. Exact 150g match should select the 150g catalog row
-        res_150 = matcher.process_inputs(pd.DataFrame([{"Name": "Smak Hot & Spicy Mixture 150G"}]))
-        assert res_150.iloc[0]["Matched Catalog Name"] == "Smak Hot & Spicy Mixture 150g"
+        res_150 = matcher.process_inputs(pd.DataFrame([{"name": "Smak Hot & Spicy Mixture 150G"}]))
+        assert res_150.iloc[0]["matched_catalog_name"] == "Smak Hot & Spicy Mixture 150g"
 
         # 2. 100g query (not in catalog) should match the 100% text match product with mismatch note
-        res_100 = matcher.process_inputs(pd.DataFrame([{"Name": "Smak Hot & Spicy Mixture 100G"}]))
-        assert "Smak Hot & Spicy Mixture" in res_100.iloc[0]["Matched Catalog Name"]
-        assert "Weight Mismatch" in res_100.iloc[0]["Logic Notes"]
+        res_100 = matcher.process_inputs(pd.DataFrame([{"name": "Smak Hot & Spicy Mixture 100G"}]))
+        assert "Smak Hot & Spicy Mixture" in res_100.iloc[0]["matched_catalog_name"]
+        assert "Weight Mismatch" in res_100.iloc[0]["logic_notes"]
 
         # 3. Query without weight should match with 100% fuzzy match
-        res_noweight = matcher.process_inputs(pd.DataFrame([{"Name": "Smak Hot & Spicy Mixture"}]))
-        assert "Smak Hot & Spicy Mixture" in res_noweight.iloc[0]["Matched Catalog Name"]
-        assert "Fuzzy Match (100%)" in res_noweight.iloc[0]["Logic Notes"]
+        res_noweight = matcher.process_inputs(pd.DataFrame([{"name": "Smak Hot & Spicy Mixture"}]))
+        assert "Smak Hot & Spicy Mixture" in res_noweight.iloc[0]["matched_catalog_name"]
+        assert "Fuzzy Match (100%)" in res_noweight.iloc[0]["logic_notes"]
 
     def test_fractional_unit_standardization_and_reranker_nan_sanitization(self):
         """Ensure sub-unit scaling keeps decimals (500mg -> 0.5g) and NaNs never leak into rerank prompts."""
@@ -193,11 +201,10 @@ class TestTextWeightPriorityMatching:
 
         cat_prompt = format_catalog_row_for_reranker(
             {
-                "Name": "Kraft Cheese 200g",
-                "Brand": float("nan"),
-                "entities": {"brand": {"kraft"}},
-                "Description": "nan",
-                "Categories": float("nan"),
+                "name": "Kraft Cheese 200g",
+                "brand": "kraft",
+                "description": "nan",
+                "seller_category": float("nan"),
             },
             domain="market",
         )
@@ -205,30 +212,31 @@ class TestTextWeightPriorityMatching:
         assert "| Description:" not in cat_prompt
         assert "SellerCategory:" not in cat_prompt
 
-    def test_food_unspecified_flavor_cap_after_bt_bump_and_lowercase_category(self, logic_gates):
-        """Ensure food unspecified-flavor cap runs after BT bump and market category gate reads lowercase key."""
+    def test_food_unspecified_flavor_cap_after_basic_type_bump_and_lowercase_category(self, logic_gates):
+        """Ensure food unspecified-flavor cap runs after basic_type bump and market category gate reads lowercase key."""
         food_gates = LogicGates(
             embed_engine=MagicMock(),
-            brands_df=pd.DataFrame([{"Flavor Name": "chocolate", "Aliases": "", "Is_Weak": False}]),
+            brands_df=pd.DataFrame([{"name": "chocolate", "aliases": "", "is_weak": False}]),
         )
         cand_food = {
-            "Name": "Chocolate Waffle",
+            "name": "Chocolate Waffle",
             "clean_text": "chocolate waffle",
             "clean_no_weights": "chocolate waffle",
             "weight_val": (None, None, None),
-            "entities": {"flavor": {"chocolate"}},
-            "basictype": "Waffle",
+            "flavor": "chocolate",
+            "basic_type": "Waffle",
         }
         score, status, _ = food_gates.apply_logic_gates(
             input_clean="plain waffle",
-            input_entities={},
+            input_brands=None,
+            input_flavors=None,
             match_row=cand_food,
             raw_ai_score=0.90,
             input_price=0.0,
             input_w_data=(None, None, None),
             input_no_weights="plain waffle",
             domain="food",
-            predicted_bt="Waffle",
+            predicted_basic_type="Waffle",
         )
         from engine.core import config
 
@@ -236,17 +244,18 @@ class TestTextWeightPriorityMatching:
         assert status != "High Confidence"
 
         cand_market = {
-            "Name": "Sample Cola 500ml",
+            "name": "Sample Cola 500ml",
             "clean_text": "sample cola 500 ml",
             "clean_no_weights": "sample cola",
             "weight_val": (500.0, "ml", "liquid"),
-            "entities": {"brand": {"sample"}},
-            "basictype": "Soft Drink",
+            "brand": "sample",
+            "basic_type": "Soft Drink",
             "category": "Cold Beverages",
         }
         _, _, reasons = logic_gates.apply_logic_gates(
             input_clean="sample cola 500 ml",
-            input_entities={"brand": {"sample"}},
+            input_brands={"sample"},
+            input_flavors=None,
             match_row=cand_market,
             raw_ai_score=0.70,
             input_price=0.0,
@@ -256,3 +265,42 @@ class TestTextWeightPriorityMatching:
             input_category="beverages",
         )
         assert "Category Match Bonus" in reasons
+
+    def test_price_gate_reads_lowercase_qdrant_price_and_derives_clean_fields(self, logic_gates):
+        """Price gate must read lowercase 'price' from Qdrant payloads and derive missing clean/weight."""
+        lean_qdrant_cand = {
+            "db_uid": "sample_cola_diet_sugar_drink_500ml#occ_1",
+            "name": "Sample Cola Diet Sugar Drink 500ml",
+            "description": "",
+            "seller_category": "BEVERAGES",
+            "price": 250.0,
+            "basic_type": "Soft Drink",
+        }
+        # token_sort_ratio("sample cola zero sugar drink", "sample cola diet sugar drink") is 82.14 (>=80, <90)
+        score_match, _, reasons_match = logic_gates.apply_logic_gates(
+            input_clean="sample cola zero sugar drink 500ml",
+            input_brands=None,
+            input_flavors=None,
+            match_row=lean_qdrant_cand,
+            raw_ai_score=0.65,
+            input_price=240.0,
+            input_w_data=(500.0, "ml", "liquid"),
+            input_no_weights="sample cola zero sugar drink",
+            domain="market",
+        )
+        assert "Price Match: 240.0 vs 250.0" in reasons_match
+        assert score_match > 0.65
+
+        lean_mismatch = {**lean_qdrant_cand, "price": 900.0}
+        _, _, reasons_mismatch = logic_gates.apply_logic_gates(
+            input_clean="sample cola zero sugar drink 500ml",
+            input_brands=None,
+            input_flavors=None,
+            match_row=lean_mismatch,
+            raw_ai_score=0.65,
+            input_price=240.0,
+            input_w_data=(500.0, "ml", "liquid"),
+            input_no_weights="sample cola zero sugar drink",
+            domain="market",
+        )
+        assert "Price Mismatch: 240.0 vs 900.0" in reasons_mismatch

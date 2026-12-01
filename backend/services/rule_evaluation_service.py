@@ -20,17 +20,21 @@ def evaluate_single_condition(cond: dict[str, Any], record: dict[str, Any]) -> b
             sku = str(record.get("sku_name", "")).lower()
             result = val.lower() in sku
 
-        elif ctype == "bt_is":
-            bt = str(record.get("bt") or "").lower()
-            result = bt == val.lower()
+        elif ctype == "basic_type_is":
+            basic_type = str(record.get("basic_type") or "").lower()
+            result = basic_type == val.lower()
 
-        elif ctype == "gk_contains":
-            raw_gk = record.get("gk", [])
-            gks = [
+        elif ctype == "generic_keywords_contains":
+            raw_generic_keywords = record.get("generic_keywords", [])
+            generic_keywords = [
                 str(g).lower()
-                for g in (raw_gk if isinstance(raw_gk, list) else str(raw_gk).split(","))
+                for g in (
+                    raw_generic_keywords
+                    if isinstance(raw_generic_keywords, list)
+                    else str(raw_generic_keywords).split(",")
+                )
             ]
-            result = val.lower() in [g.strip() for g in gks]
+            result = val.lower() in [g.strip() for g in generic_keywords]
 
         elif ctype == "category_contains":
             cat = str(record.get("category") or "").lower()
@@ -112,32 +116,32 @@ def apply_rule_actions(rule_dict: dict[str, Any], record: dict[str, Any]) -> lis
         atype = action.get("action_type", "")
         val = action.get("value", "")
         try:
-            if atype == "set_bt":
-                if record.get("bt") != val:
-                    record["bt"] = val
-                    changes.append(f"BT changed to '{val}'")
-            elif atype == "add_gk":
-                raw_gk = record.get("gk")
-                gk_list = (
-                    list(raw_gk)
-                    if isinstance(raw_gk, list)
-                    else [g.strip() for g in str(raw_gk or "").split(",") if g.strip()]
+            if atype == "set_basic_type":
+                if record.get("basic_type") != val:
+                    record["basic_type"] = val
+                    changes.append(f"Basic Type changed to '{val}'")
+            elif atype == "add_generic_keyword":
+                raw_generic_keywords = record.get("generic_keywords")
+                generic_keywords_list = (
+                    list(raw_generic_keywords)
+                    if isinstance(raw_generic_keywords, list)
+                    else [g.strip() for g in str(raw_generic_keywords or "").split(",") if g.strip()]
                 )
-                if val not in gk_list:
-                    gk_list.append(val)
-                    record["gk"] = gk_list
-                    changes.append(f"Added GK '{val}'")
-            elif atype == "remove_gk":
-                raw_gk = record.get("gk")
-                gk_list = (
-                    list(raw_gk)
-                    if isinstance(raw_gk, list)
-                    else [g.strip() for g in str(raw_gk or "").split(",") if g.strip()]
+                if val not in generic_keywords_list:
+                    generic_keywords_list.append(val)
+                    record["generic_keywords"] = generic_keywords_list
+                    changes.append(f"Added Generic Keyword '{val}'")
+            elif atype == "remove_generic_keyword":
+                raw_generic_keywords = record.get("generic_keywords")
+                generic_keywords_list = (
+                    list(raw_generic_keywords)
+                    if isinstance(raw_generic_keywords, list)
+                    else [g.strip() for g in str(raw_generic_keywords or "").split(",") if g.strip()]
                 )
-                if val in gk_list:
-                    gk_list.remove(val)
-                    record["gk"] = gk_list
-                    changes.append(f"Removed GK '{val}'")
+                if val in generic_keywords_list:
+                    generic_keywords_list.remove(val)
+                    record["generic_keywords"] = generic_keywords_list
+                    changes.append(f"Removed Generic Keyword '{val}'")
             elif atype == "set_region":
                 if record.get("region") != val:
                     record["region"] = val
@@ -172,8 +176,8 @@ def rerun_rules_locally(
     *,
     sku_name: str,
     domain: str = "market",
-    bt: str | None = None,
-    gk: str | None = None,
+    basic_type: str | None = None,
+    generic_keywords: str | None = None,
     region: str | None = None,
     category: str | None = None,
     price: float | None = 0.0,
@@ -185,8 +189,8 @@ def rerun_rules_locally(
     """Applies all active PostgreSQL rules locally when the ML Engine is unreachable."""
     record = {
         "sku_name": sku_name,
-        "bt": bt,
-        "gk": [g.strip() for g in (gk or "").split(",") if g.strip()],
+        "basic_type": basic_type,
+        "generic_keywords": [g.strip() for g in (generic_keywords or "").split(",") if g.strip()],
         "region": region,
         "category": category,
         "price": price,
@@ -202,11 +206,16 @@ def rerun_rules_locally(
             apply_rule_actions(r, record)
             applied_rules.append(r.get("rule_id", ""))
 
-    raw_gk = record.get("gk", [])
-    gk_str = ", ".join(raw_gk) if isinstance(raw_gk, list) else str(raw_gk or "")
+    raw_generic_keywords = record.get("generic_keywords", [])
+    generic_keywords_str = (
+        ", ".join(raw_generic_keywords)
+        if isinstance(raw_generic_keywords, list)
+        else str(raw_generic_keywords or "")
+    )
+    third_tag = record.get("region") if domain == "food" else record.get("category")
     return {
-        "suggested_bt": str(record.get("bt") or ""),
-        "suggested_gk": gk_str,
-        "suggested_region": str(record.get("region") or record.get("category") or ""),
+        "suggested_basic_type": str(record.get("basic_type") or ""),
+        "suggested_generic_keywords": generic_keywords_str,
+        "suggested_region": str(third_tag or ""),
         "rules_applied": ", ".join(applied_rules),
     }

@@ -357,7 +357,11 @@ def _execute_job(payload: dict[str, Any]) -> None:
     high, med, low = 0, 0, 0
     task_lower = task.lower()
     for res in res_list:
-        s = res.get("bt_status", "") if task_lower == "classifier" else res.get("status", "")
+        s = (
+            res.get("basic_type_status", "")
+            if task_lower == "classifier"
+            else res.get("status", "")
+        )
         if ("AUTO" in s) if task_lower == "classifier" else ("High" in s):
             high += 1
         elif ("REVIEW" in s) if task_lower == "classifier" else ("Medium" in s):

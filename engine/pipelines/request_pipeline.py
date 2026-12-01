@@ -33,20 +33,36 @@ from engine.preprocessing.text_normalizer import build_ner_input_text, prepare_n
 logger = logging.getLogger("matchops.engine.processor")
 
 
+def _normalize_sku_inputs(skus: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Normalizes incoming SKU payload dicts once at the request boundary."""
+    normalized: list[dict[str, Any]] = []
+    for sku in skus:
+        name = str(sku.get("name") or "").strip()
+        try:
+            price = float(sku.get("price") or 0.0)
+        except (TypeError, ValueError):
+            price = 0.0
+        normalized.append(
+            {
+                "name": name,
+                "price": price,
+                "description": str(sku.get("description") or ""),
+                "category": str(sku.get("category") or ""),
+            }
+        )
+    return normalized
+
+
 def _build_sku_dataframe(skus: list[dict[str, Any]]) -> pd.DataFrame:
-    """Constructs a standard SKU DataFrame from SKU dictionaries."""
-    data = {
-        "SKU": [
-            str(
-                sku.get("name") or sku.get("sku_raw") or sku.get("Name") or sku.get("SKU") or ""
-            ).strip()
-            for sku in skus
-        ],
-        "Price": [sku.get("price", 0.0) or 0.0 for sku in skus],
-        "Description": [sku.get("description", "") or "" for sku in skus],
-        "Category": [sku.get("category", "") or "" for sku in skus],
-    }
-    return pd.DataFrame(data)
+    """Constructs a standard lowercase SKU DataFrame from normalized SKU dictionaries."""
+    return pd.DataFrame(
+        {
+            "name": [sku["name"] for sku in skus],
+            "price": [sku["price"] for sku in skus],
+            "description": [sku["description"] for sku in skus],
+            "category": [sku["category"] for sku in skus],
+        }
+    )
 
 
 def _clean_field(row, key: str) -> str | None:
@@ -88,6 +104,45 @@ def _resolve_active_reranker(rerank_engine):
     return rerank_engine
 
 
+def _build_matcher_result_row(
+    *,
+    matched_catalog_name: str = "",
+    score: float = 0.0,
+    status: str = "Low / Rejected",
+    logic_notes: str = "No candidate found",
+    suggested_basic_type: str = "",
+    suggested_generic_keywords: str = "",
+    suggested_region: str = "",
+    extracted_brands: list[str] | None = None,
+    extracted_flavors: list[str] | None = None,
+    include_pipeline_meta: bool = False,
+) -> dict[str, Any]:
+    """Builds a matcher-sourced result dict propagating match score and status to all three tags."""
+    row: dict[str, Any] = {
+        "matched_catalog_name": matched_catalog_name,
+        "score": score,
+        "status": status,
+        "logic_notes": logic_notes,
+        "suggested_basic_type": suggested_basic_type,
+        "basic_type_confidence": score,
+        "basic_type_status": status,
+        "suggested_generic_keywords": suggested_generic_keywords,
+        "generic_keywords_confidence": score,
+        "generic_keywords_status": status,
+        "suggested_region": suggested_region,
+        "region_confidence": score,
+        "region_status": status,
+        "extracted_brands": list(extracted_brands or []),
+        "extracted_flavors": list(extracted_flavors or []),
+    }
+    if include_pipeline_meta:
+        row["pipeline_source"] = "Matcher"
+        row["escalated"] = False
+    else:
+        row["rules_applied"] = ""
+    return row
+
+
 def process_request(
     skus: list[dict[str, Any]],
     task: str,
@@ -103,7 +158,7 @@ def process_request(
     task = task.lower()
     domain = domain or "market"
     check_models_loaded(domain, task)
-    skus = [s.copy() for s in skus]
+    skus = _normalize_sku_inputs(skus)
 
     def check_cancel():
         if is_cancelled and is_cancelled():
@@ -212,36 +267,24 @@ def process_request(
         for i in range(len(skus)):
             if i < len(results_df):
                 row = results_df.iloc[i]
-                region_val = _clean_field(row, "Region") or _clean_field(row, "Categories")
+                third_val = _clean_field(
+                    row, "region" if domain == config.DOMAIN_FOOD else "category"
+                )
                 out.append(
-                    {
-                        "matched_catalog_name": _clean_field(row, "Matched Catalog Name") or "",
-                        "score": float(row.get("Final Score", 0.0)),
-                        "status": _clean_field(row, "Status") or "",
-                        "logic_notes": _clean_field(row, "Logic Notes") or "",
-                        "suggested_bt": _clean_field(row, "BasicType") or "",
-                        "suggested_gk": _clean_field(row, "GenericKeywords") or "",
-                        "suggested_region": region_val or "",
-                        "input_entities": row.get("Input Entities") or {},
-                        "catalog_entities": row.get("Catalog Entities") or {},
-                        "rules_applied": "",
-                    }
+                    _build_matcher_result_row(
+                        matched_catalog_name=_clean_field(row, "matched_catalog_name") or "",
+                        score=float(row.get("score", 0.0)),
+                        status=_clean_field(row, "status") or "",
+                        logic_notes=_clean_field(row, "logic_notes") or "",
+                        suggested_basic_type=_clean_field(row, "basic_type") or "",
+                        suggested_generic_keywords=_clean_field(row, "generic_keywords") or "",
+                        suggested_region=third_val or "",
+                        extracted_brands=list(row.get("extracted_brands") or []),
+                        extracted_flavors=list(row.get("extracted_flavors") or []),
+                    )
                 )
             else:
-                out.append(
-                    {
-                        "matched_catalog_name": "",
-                        "score": 0.0,
-                        "status": "Low / Rejected",
-                        "logic_notes": "No candidate found",
-                        "suggested_bt": "",
-                        "suggested_gk": "",
-                        "suggested_region": "",
-                        "input_entities": {},
-                        "catalog_entities": {},
-                        "rules_applied": "",
-                    }
-                )
+                out.append(_build_matcher_result_row())
 
         emit_progress("writing_results", 95.0)
         t_tmpl_start = time.perf_counter()
@@ -316,23 +359,17 @@ def process_request(
 
         out = [
             {
-                "suggested_bt": str(res.get("suggested_bt") or ""),
-                "bt_confidence": float(res.get("bt_confidence") or 0.0),
-                "bt_status": str(res.get("bt_status") or ""),
-                "bt_source": str(res.get("bt_source") or ""),
-                "model": str(res.get("model") or "logreg"),
-                "bt_model": str(res.get("bt_model") or res.get("model") or "logreg"),
-                "suggested_gk": str(res.get("suggested_gk") or ""),
-                "gk_confidence": float(res.get("gk_confidence") or 0.0),
-                "gk_status": str(res.get("gk_status") or ""),
-                "suggested_region": str(
-                    res.get("suggested_region") or res.get("suggested_category") or ""
-                ),
-                "region_confidence": float(
-                    res.get("region_confidence") or res.get("category_confidence") or 0.0
-                ),
-                "region_status": str(res.get("region_status") or res.get("category_status") or ""),
-                "region_source": str(res.get("region_source") or res.get("category_source") or ""),
+                "suggested_basic_type": str(res.get("suggested_basic_type") or ""),
+                "basic_type_confidence": float(res.get("basic_type_confidence") or 0.0),
+                "basic_type_status": str(res.get("basic_type_status") or ""),
+                "basic_type_source": str(res.get("basic_type_source") or ""),
+                "suggested_generic_keywords": str(res.get("suggested_generic_keywords") or ""),
+                "generic_keywords_confidence": float(res.get("generic_keywords_confidence") or 0.0),
+                "generic_keywords_status": str(res.get("generic_keywords_status") or ""),
+                "suggested_region": str(res.get("suggested_region") or ""),
+                "region_confidence": float(res.get("region_confidence") or 0.0),
+                "region_status": str(res.get("region_status") or ""),
+                "region_source": str(res.get("region_source") or ""),
                 "rules_applied": str(res.get("rules_applied") or ""),
                 "logic_notes": str(res.get("reasoning") or ""),
             }
@@ -352,20 +389,24 @@ def process_request(
             check_cancel()
             sku = skus[j]
             record = {
-                "sku_name": sku.get("name", ""),
+                "sku_name": sku["name"],
                 "domain": domain,
-                "bt": row.get("suggested_bt", ""),
-                "gk": [x.strip() for x in str(row.get("suggested_gk", "")).split(",") if x.strip()],
+                "basic_type": row.get("suggested_basic_type", ""),
+                "generic_keywords": [
+                    x.strip()
+                    for x in str(row.get("suggested_generic_keywords", "")).split(",")
+                    if x.strip()
+                ],
                 "region": row.get("suggested_region") if domain == config.DOMAIN_FOOD else None,
                 "category": row.get("suggested_region") if domain == config.DOMAIN_MARKET else None,
-                "price": sku.get("price", 0.0),
+                "price": sku["price"],
                 "confidence": compute_weighted_confidence(
-                    row.get("bt_confidence"),
-                    row.get("gk_confidence"),
-                    row.get("region_confidence", row.get("category_confidence")),
-                    has_bt=bool(row.get("suggested_bt")),
-                    has_gk=bool(row.get("suggested_gk")),
-                    has_region=bool(row.get("suggested_region") or row.get("suggested_category")),
+                    row.get("basic_type_confidence"),
+                    row.get("generic_keywords_confidence"),
+                    row.get("region_confidence"),
+                    has_basic_type=bool(row.get("suggested_basic_type")),
+                    has_generic_keywords=bool(row.get("suggested_generic_keywords")),
+                    has_region=bool(row.get("suggested_region")),
                 ),
                 "match_source": "Classifier",
                 "matched_sku": "",
@@ -373,8 +414,8 @@ def process_request(
             }
 
             aug_record = run_rules_engine(record)
-            row["suggested_bt"] = str(aug_record.get("bt") or "")
-            row["suggested_gk"] = ", ".join(aug_record.get("gk", []))
+            row["suggested_basic_type"] = str(aug_record.get("basic_type") or "")
+            row["suggested_generic_keywords"] = ", ".join(aug_record.get("generic_keywords", []))
             row["suggested_region"] = (
                 str(aug_record.get("region") or "")
                 if domain == config.DOMAIN_FOOD
@@ -418,46 +459,27 @@ def process_request(
         for i in range(len(skus)):
             if i < len(match_df):
                 row = match_df.iloc[i]
-                m_status = _clean_field(row, "Status") or "Low / Rejected"
-                m_score = float(row.get("Final Score", 0.0))
-                region_val = _clean_field(row, "Region") or _clean_field(row, "Categories")
+                m_status = _clean_field(row, "status") or "Low / Rejected"
+                m_score = float(row.get("score", 0.0))
+                region_val = _clean_field(
+                    row, "region" if domain == config.DOMAIN_FOOD else "category"
+                )
 
-                result = {
-                    "matched_catalog_name": _clean_field(row, "Matched Catalog Name") or "",
-                    "score": m_score,
-                    "status": m_status,
-                    "logic_notes": _clean_field(row, "Logic Notes") or "",
-                    "suggested_bt": _clean_field(row, "BasicType") or "",
-                    "bt_confidence": None,
-                    "bt_status": m_status,
-                    "suggested_gk": _clean_field(row, "GenericKeywords") or "",
-                    "gk_confidence": None,
-                    "gk_status": m_status,
-                    "suggested_region": region_val,
-                    "region_confidence": None,
-                    "region_status": m_status,
-                    "pipeline_source": "Matcher",
-                    "escalated": False,
-                }
+                result = _build_matcher_result_row(
+                    matched_catalog_name=_clean_field(row, "matched_catalog_name") or "",
+                    score=m_score,
+                    status=m_status,
+                    logic_notes=_clean_field(row, "logic_notes") or "",
+                    suggested_basic_type=_clean_field(row, "basic_type") or "",
+                    suggested_generic_keywords=_clean_field(row, "generic_keywords") or "",
+                    suggested_region=region_val or "",
+                    extracted_brands=list(row.get("extracted_brands") or []),
+                    extracted_flavors=list(row.get("extracted_flavors") or []),
+                    include_pipeline_meta=True,
+                )
             else:
                 m_status = "Low / Rejected"
-                result = {
-                    "matched_catalog_name": "",
-                    "score": 0.0,
-                    "status": "Low / Rejected",
-                    "logic_notes": "No candidate found",
-                    "suggested_bt": "",
-                    "bt_confidence": None,
-                    "bt_status": "Low / Rejected",
-                    "suggested_gk": "",
-                    "gk_confidence": None,
-                    "gk_status": "Low / Rejected",
-                    "suggested_region": "",
-                    "region_confidence": None,
-                    "region_status": "Low / Rejected",
-                    "pipeline_source": "Matcher",
-                    "escalated": False,
-                }
+                result = _build_matcher_result_row(include_pipeline_meta=True)
 
             if m_status in config.PIPELINE_ESCALATE_STATUSES:
                 escalate_indices.append(i)
@@ -532,45 +554,50 @@ def process_request(
                         else 1.0
                     )
                     matcher_norm = min(raw_m_score * scale_factor, 1.0)
-                    clf_bt_tag = str(clf.get("suggested_bt") or "").strip()
-                    clf_confidence = float(clf.get("bt_confidence") or 0.0) if clf_bt_tag else 0.0
+                    clf_basic_type_tag = str(clf.get("suggested_basic_type") or "").strip()
+                    clf_confidence = (
+                        float(clf.get("basic_type_confidence") or 0.0)
+                        if clf_basic_type_tag
+                        else 0.0
+                    )
                     prior_notes = str(row.get("logic_notes") or "")
                     prior_status = str(row.get("status") or "")
-                    matcher_bt_confirmed = (
-                        "BasicType Match (" in prior_notes
+                    matcher_basic_type_confirmed = (
+                        "Basic Type Match (" in prior_notes
                         and prior_status not in ("Low / Rejected", "Rejected")
                     )
                     classifier_won = (
-                        bool(clf_bt_tag)
-                        and not matcher_bt_confirmed
+                        bool(clf_basic_type_tag)
+                        and not matcher_basic_type_confirmed
                         and clf_confidence > matcher_norm
                     )
                     row["pipeline_source"] = "Classifier" if classifier_won else "Matcher"
 
                     if classifier_won:
-                        prior_bt = str(row.get("suggested_bt") or "").strip()
-                        prior_gk = str(row.get("suggested_gk") or "").strip()
-                        same_bt_with_catalog_gk = (
-                            bool(prior_bt and prior_gk) and prior_bt.lower() == clf_bt_tag.lower()
+                        prior_basic_type = str(row.get("suggested_basic_type") or "").strip()
+                        prior_generic_keywords = str(
+                            row.get("suggested_generic_keywords") or ""
+                        ).strip()
+                        same_basic_type_with_catalog_generic_keywords = (
+                            bool(prior_basic_type and prior_generic_keywords)
+                            and prior_basic_type.lower() == clf_basic_type_tag.lower()
                         )
-                        row["suggested_bt"] = str(clf.get("suggested_bt", ""))
-                        row["bt_confidence"] = float(clf.get("bt_confidence") or 0.0)
-                        row["bt_status"] = str(clf.get("bt_status", ""))
-                        if not same_bt_with_catalog_gk:
-                            row["suggested_gk"] = str(clf.get("suggested_gk", ""))
-                        row["gk_confidence"] = float(clf.get("gk_confidence") or 0.0)
-                        row["gk_status"] = str(clf.get("gk_status", ""))
-                        row["suggested_region"] = str(
-                            clf.get("suggested_region", clf.get("suggested_category", ""))
+                        row["suggested_basic_type"] = str(clf.get("suggested_basic_type", ""))
+                        row["basic_type_confidence"] = float(clf.get("basic_type_confidence") or 0.0)
+                        row["basic_type_status"] = str(clf.get("basic_type_status", ""))
+                        if not same_basic_type_with_catalog_generic_keywords:
+                            row["suggested_generic_keywords"] = str(
+                                clf.get("suggested_generic_keywords", "")
+                            )
+                        row["generic_keywords_confidence"] = float(
+                            clf.get("generic_keywords_confidence") or 0.0
                         )
-                        row["region_confidence"] = float(
-                            clf.get("region_confidence") or clf.get("category_confidence") or 0.0
+                        row["generic_keywords_status"] = str(
+                            clf.get("generic_keywords_status", "")
                         )
-                        row["region_status"] = str(
-                            clf.get("region_status", clf.get("category_status", ""))
-                        )
-                        row["model"] = str(clf.get("model") or "logreg")
-                        row["bt_model"] = str(clf.get("bt_model") or clf.get("model") or "logreg")
+                        row["suggested_region"] = str(clf.get("suggested_region") or "")
+                        row["region_confidence"] = float(clf.get("region_confidence") or 0.0)
+                        row["region_status"] = str(clf.get("region_status") or "")
 
                         prior = str(row.get("logic_notes") or "").strip()
                         clf_note = str(clf.get("reasoning", ""))
@@ -600,24 +627,28 @@ def process_request(
             is_clf = row.get("pipeline_source") == "Classifier"
             if is_clf:
                 conf_val = compute_weighted_confidence(
-                    row.get("bt_confidence"),
-                    row.get("gk_confidence"),
-                    row.get("region_confidence", row.get("category_confidence")),
-                    has_bt=bool(row.get("suggested_bt")),
-                    has_gk=bool(row.get("suggested_gk")),
-                    has_region=bool(row.get("suggested_region") or row.get("category")),
+                    row.get("basic_type_confidence"),
+                    row.get("generic_keywords_confidence"),
+                    row.get("region_confidence"),
+                    has_basic_type=bool(row.get("suggested_basic_type")),
+                    has_generic_keywords=bool(row.get("suggested_generic_keywords")),
+                    has_region=bool(row.get("suggested_region")),
                 )
             else:
                 conf_val = float(row.get("score") or 0.0)
 
             record = {
-                "sku_name": sku.get("name", ""),
+                "sku_name": sku["name"],
                 "domain": domain,
-                "bt": row.get("suggested_bt", ""),
-                "gk": [x.strip() for x in str(row.get("suggested_gk", "")).split(",") if x.strip()],
+                "basic_type": row.get("suggested_basic_type", ""),
+                "generic_keywords": [
+                    x.strip()
+                    for x in str(row.get("suggested_generic_keywords", "")).split(",")
+                    if x.strip()
+                ],
                 "region": row.get("suggested_region") if domain == config.DOMAIN_FOOD else None,
                 "category": row.get("suggested_region") if domain == config.DOMAIN_MARKET else None,
-                "price": sku.get("price", 0.0),
+                "price": sku["price"],
                 "confidence": conf_val,
                 "match_source": "Classifier" if is_clf else "Matcher",
                 "matched_sku": row.get("matched_catalog_name", ""),
@@ -625,8 +656,8 @@ def process_request(
             }
 
             aug_record = run_rules_engine(record)
-            row["suggested_bt"] = str(aug_record.get("bt") or "")
-            row["suggested_gk"] = ", ".join(aug_record.get("gk", []))
+            row["suggested_basic_type"] = str(aug_record.get("basic_type") or "")
+            row["suggested_generic_keywords"] = ", ".join(aug_record.get("generic_keywords", []))
             row["suggested_region"] = (
                 str(aug_record.get("region") or "")
                 if domain == config.DOMAIN_FOOD

@@ -43,42 +43,42 @@ class TestTemplateSuggest(unittest.TestCase):
         # 1. Mock Catalog DataFrame
         catalog_data = [
             {
-                "Name": "Alerics Chocolate Ice Cream 1l",
-                "basictype": "Ice Cream Tub",
-                "Generic keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub, Alerics Chocolate Ice Cream, Alerics Chocolate Ice Cream Tub",
+                "name": "Alerics Chocolate Ice Cream 1l",
+                "basic_type": "Ice Cream Tub",
+                "generic_keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub, Alerics Chocolate Ice Cream, Alerics Chocolate Ice Cream Tub",
             },
             {
-                "Name": "Chicken Fried Rice",
-                "basictype": "Fried Rice",
-                "Generic keywords": "Fried Rice, Chicken Fried Rice",
+                "name": "Chicken Fried Rice",
+                "basic_type": "Fried Rice",
+                "generic_keywords": "Fried Rice, Chicken Fried Rice",
             },
             {
-                "Name": "Black Pepper Chicken",
-                "basictype": "Black Pepper Chicken",
-                "Generic keywords": "Chicken, Black Pepper, Black Pepper Chicken",
+                "name": "Black Pepper Chicken",
+                "basic_type": "Black Pepper Chicken",
+                "generic_keywords": "Chicken, Black Pepper, Black Pepper Chicken",
             },
             {
-                "Name": "Cuttlefish Fried Rice",
-                "basictype": "Fried Rice",
-                "Generic keywords": "Fried Rice",
+                "name": "Cuttlefish Fried Rice",
+                "basic_type": "Fried Rice",
+                "generic_keywords": "Fried Rice",
             },
             {
-                "Name": "Lemonade",
-                "basictype": "Lemonade",
-                "Flavor": "lemonade",
-                "Generic keywords": "Beverage, Soft Drinks",
+                "name": "Lemonade",
+                "basic_type": "Lemonade",
+                "flavor": "lemonade",
+                "generic_keywords": "Beverage, Soft Drinks",
             },
         ]
         mock_cat_df = pd.DataFrame(catalog_data)
 
         # Mock Brands/Flavors DataFrame
         brands_data = [
-            {"Flavor Name": "chocolate", "Aliases": "choco"},
-            {"Flavor Name": "vanilla", "Aliases": "vanil"},
-            {"Flavor Name": "chicken", "Aliases": "chix"},
-            {"Flavor Name": "beef", "Aliases": "bov"},
-            {"Flavor Name": "cuttlefish", "Aliases": ""},
-            {"Flavor Name": "lemonade", "Aliases": ""},
+            {"name": "chocolate", "aliases": "choco"},
+            {"name": "vanilla", "aliases": "vanil"},
+            {"name": "chicken", "aliases": "chix"},
+            {"name": "beef", "aliases": "bov"},
+            {"name": "cuttlefish", "aliases": ""},
+            {"name": "lemonade", "aliases": ""},
         ]
         mock_brands_df = pd.DataFrame(brands_data)
 
@@ -94,7 +94,7 @@ class TestTemplateSuggest(unittest.TestCase):
 
         # 3. Mock Dictionary
         mock_dicts = {
-            "gk": [
+            "generic_keywords": [
                 "Dairy",
                 "Ice Cream",
                 "Ice Cream Tub",
@@ -105,7 +105,7 @@ class TestTemplateSuggest(unittest.TestCase):
                 "Fried Rice",
                 "Chicken Fried Rice",
             ],
-            "bt": ["Ice Cream Tub", "Fried Rice"],
+            "basic_type": ["Ice Cream Tub", "Fried Rice"],
         }
         mock_get_dicts.return_value = mock_dicts
 
@@ -115,22 +115,29 @@ class TestTemplateSuggest(unittest.TestCase):
         self.assertEqual(res["base_sku"], "Alerics Chocolate Ice Cream 1l")
         self.assertEqual(res["base_entity"], "chocolate")
         self.assertEqual(res["new_entity"], "vanilla")
-        self.assertEqual(res["suggested_bt"], "Ice Cream Tub")
+        self.assertEqual(res["suggested_basic_type"], "Ice Cream Tub")
         # Check snapped vs unregistered tags
-        gks = res["suggested_gk"]
-        self.assertIn("Vanilla Ice Cream", gks)  # Exact match in dict
-        self.assertIn("Vanilla Ice Cream Tub", gks)  # Exact match in dict
+        generic_keywords = res["suggested_generic_keywords"]
+        self.assertIn("Vanilla Ice Cream", generic_keywords)  # Exact match in dict
+        self.assertIn("Vanilla Ice Cream Tub", generic_keywords)  # Exact match in dict
         self.assertIn(
-            "Alerics Vanilla Ice Cream", gks
+            "Alerics Vanilla Ice Cream", generic_keywords
         )  # New / unregistered (should be formatted Title Case)
 
-        # Check gk_info details for snapping
-        gk_info_map = {item["original"].lower(): item for item in res["gk_info"]}
-        self.assertEqual(gk_info_map["alerics vanilla ice cream"]["status"], "new_unregistered")
+        # Check generic_keywords_info details for snapping
+        generic_keywords_info_map = {
+            item["original"].lower(): item for item in res["generic_keywords_info"]
+        }
         self.assertEqual(
-            gk_info_map["alerics vanilla ice cream"]["suggested"], "Alerics Vanilla Ice Cream"
+            generic_keywords_info_map["alerics vanilla ice cream"]["status"], "new_unregistered"
         )
-        self.assertEqual(gk_info_map["vanilla ice cream"]["status"], "exact_dictionary_match")
+        self.assertEqual(
+            generic_keywords_info_map["alerics vanilla ice cream"]["suggested"],
+            "Alerics Vanilla Ice Cream",
+        )
+        self.assertEqual(
+            generic_keywords_info_map["vanilla ice cream"]["status"], "exact_dictionary_match"
+        )
 
         # --- TEST CASE 1b: Exact match skipped as self-candidate ---
         res_exact = suggest_tags_from_template("Alerics Chocolate Ice Cream 1l", "food")
@@ -141,29 +148,29 @@ class TestTemplateSuggest(unittest.TestCase):
         res_rice = suggest_tags_from_template("Beef Fried Rice", "food")
         self.assertTrue(res_rice["matched"])
         self.assertEqual(res_rice["base_sku"], "Chicken Fried Rice")
-        self.assertEqual(res_rice["suggested_bt"], "Fried Rice")
-        self.assertIn("Beef Fried Rice", res_rice["suggested_gk"])
+        self.assertEqual(res_rice["suggested_basic_type"], "Fried Rice")
+        self.assertIn("Beef Fried Rice", res_rice["suggested_generic_keywords"])
 
         # --- TEST CASE 3: Black Pepper Beef ---
         res_pepper = suggest_tags_from_template("Black Pepper Beef", "food")
         self.assertTrue(res_pepper["matched"])
         self.assertEqual(res_pepper["base_sku"], "Black Pepper Chicken")
-        # BT is swapped to Black Pepper Beef (not in mock BT dict)
-        self.assertEqual(res_pepper["suggested_bt"], "Black Pepper Beef")
-        self.assertEqual(res_pepper["bt_info"]["status"], "new_unregistered")
-        self.assertIn("Black Pepper Beef", res_pepper["suggested_gk"])
+        # Basic Type is swapped to Black Pepper Beef (not in mock Basic Type dict)
+        self.assertEqual(res_pepper["suggested_basic_type"], "Black Pepper Beef")
+        self.assertEqual(res_pepper["basic_type_info"]["status"], "new_unregistered")
+        self.assertIn("Black Pepper Beef", res_pepper["suggested_generic_keywords"])
 
         # --- TEST CASE 4: Cuttlefish Fried Rice ---
         res_cuttlefish = suggest_tags_from_template("Cuttlefish Fried Rice", "food")
         self.assertTrue(res_cuttlefish["matched"])
         self.assertEqual(res_cuttlefish["base_sku"], "Chicken Fried Rice")
-        self.assertEqual(res_cuttlefish["suggested_bt"], "Fried Rice")
-        self.assertIn("Cuttlefish Fried Rice", res_cuttlefish["suggested_gk"])
+        self.assertEqual(res_cuttlefish["suggested_basic_type"], "Fried Rice")
+        self.assertIn("Cuttlefish Fried Rice", res_cuttlefish["suggested_generic_keywords"])
 
         # --- TEST CASE 5 (REGRESSION): SEENISAMBOL & CHEESE SANDWICH ---
         # Should NOT match single-word "Lemonade" or any unrelated beverage item!
         res_sandwich = suggest_tags_from_template(
-            "SEENISAMBOL & CHEESE SANDWICH", "food", current_bt="Sandwiches"
+            "SEENISAMBOL & CHEESE SANDWICH", "food", current_basic_type="Sandwiches"
         )
         self.assertFalse(res_sandwich["matched"])
 
@@ -178,30 +185,30 @@ class TestTemplateSuggest(unittest.TestCase):
         # 1. Mock Catalog DataFrame for market
         catalog_data = [
             {
-                "Name": "Lux Chocolate Soap",
-                "basictype": "Soap",
-                "Generic keywords": "Soap, Lux Soap, Chocolate Soap",
+                "name": "Lux Chocolate Soap",
+                "basic_type": "Soap",
+                "generic_keywords": "Soap, Lux Soap, Chocolate Soap",
             },
             {
-                "Name": "Alerics Chocolate Ice Cream 1l",
-                "basictype": "Ice Cream Tub",
-                "Generic keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub, Alerics Chocolate Ice Cream, Alerics Chocolate Ice Cream Tub",
+                "name": "Alerics Chocolate Ice Cream 1l",
+                "basic_type": "Ice Cream Tub",
+                "generic_keywords": "Dairy, Ice Cream, Ice Cream Tub, Alerics Ice Cream, Chocolate Ice Cream, Alerics Ice Cream Tub, Chocolate Ice Cream Tub, Alerics Chocolate Ice Cream, Alerics Chocolate Ice Cream Tub",
             },
         ]
         mock_cat_df = pd.DataFrame(catalog_data)
 
         # Brands: Lux is in market brand list
         brands_data = [
-            {"Brand Name": "lux", "Aliases": ""},
-            {"Brand Name": "alerics", "Aliases": ""},
+            {"name": "lux", "aliases": ""},
+            {"name": "alerics", "aliases": ""},
         ]
         mock_brands_df = pd.DataFrame(brands_data)
 
         # Flavor brands list: chocolate and lemon are in food flavors list
         food_flavors_data = [
-            {"Flavor Name": "chocolate", "Aliases": ""},
-            {"Flavor Name": "lemon", "Aliases": ""},
-            {"Flavor Name": "blueberry", "Aliases": ""},
+            {"name": "chocolate", "aliases": ""},
+            {"name": "lemon", "aliases": ""},
+            {"name": "blueberry", "aliases": ""},
         ]
         mock_food_flavors_df = pd.DataFrame(food_flavors_data)
 
@@ -232,8 +239,15 @@ class TestTemplateSuggest(unittest.TestCase):
 
         # 3. Mock Dictionary
         mock_dicts = {
-            "gk": ["Soap", "Lux Soap", "Lemon Soap", "Dairy", "Ice Cream", "Ice Cream Tub"],
-            "bt": ["Soap", "Ice Cream Tub"],
+            "generic_keywords": [
+                "Soap",
+                "Lux Soap",
+                "Lemon Soap",
+                "Dairy",
+                "Ice Cream",
+                "Ice Cream Tub",
+            ],
+            "basic_type": ["Soap", "Ice Cream Tub"],
         }
         mock_get_dicts.return_value = mock_dicts
 
@@ -244,8 +258,8 @@ class TestTemplateSuggest(unittest.TestCase):
         self.assertEqual(res["base_entity"], "chocolate")
         self.assertEqual(res["new_entity"], "lemon")
         self.assertEqual(res["entity_type"], "flavor")
-        self.assertEqual(res["suggested_bt"], "Soap")
-        self.assertIn("Lemon Soap", res["suggested_gk"])
+        self.assertEqual(res["suggested_basic_type"], "Soap")
+        self.assertIn("Lemon Soap", res["suggested_generic_keywords"])
 
         # Run test: suggest tags for Alerics Blueberry Ice Cream 1l (blueberry flavor fallback and Alerics brand in market domain)
         res_blueberry = suggest_tags_from_template("Alerics Blueberry Ice Cream 1l", "market")
@@ -254,8 +268,8 @@ class TestTemplateSuggest(unittest.TestCase):
         self.assertEqual(res_blueberry["base_entity"], "chocolate")
         self.assertEqual(res_blueberry["new_entity"], "blueberry")
         self.assertEqual(res_blueberry["entity_type"], "flavor")
-        self.assertEqual(res_blueberry["suggested_bt"], "Ice Cream Tub")
-        self.assertIn("Alerics Blueberry Ice Cream", res_blueberry["suggested_gk"])
+        self.assertEqual(res_blueberry["suggested_basic_type"], "Ice Cream Tub")
+        self.assertIn("Alerics Blueberry Ice Cream", res_blueberry["suggested_generic_keywords"])
 
 
 if __name__ == "__main__":

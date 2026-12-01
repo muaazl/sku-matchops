@@ -80,7 +80,7 @@ class TestPerformanceOptimizations(unittest.TestCase):
         self.assertEqual(res_empty, set())
 
     @patch.object(TaxonomyClassifier, "_load_arcface_model", return_value=None)
-    def test_batch_predict_third_tag_and_gk(self, _mock_load):
+    def test_batch_predict_third_tag_and_generic_keywords(self, _mock_load):
         import tempfile
 
         # Return aligned orthogonal unit vectors for pure labels vs descriptions
@@ -95,11 +95,11 @@ class TestPerformanceOptimizations(unittest.TestCase):
         mock_model.encode.side_effect = fake_encode
 
         descriptions = {
-            "bt_descriptions": {"Noodles": "wheat noodles", "Rice": "steamed rice"},
+            "basic_type_descriptions": {"Noodles": "wheat noodles", "Rice": "steamed rice"},
             "third_tag_descriptions": {"Western": "western food", "Asian": "asian cuisine"},
             "third_tag_overrides": {"Noodles": "Asian"},
-            "bt_to_gk_umbrella": {"Noodles": ["Pasta", "Noodles"]},
-            "bt_gk_map": {"Noodles": ["Wheat", "Instant Noodles"]},
+            "basic_type_to_generic_keywords_umbrella": {"Noodles": ["Pasta", "Noodles"]},
+            "basic_type_generic_keywords_map": {"Noodles": ["Wheat", "Instant Noodles"]},
         }
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -116,15 +116,15 @@ class TestPerformanceOptimizations(unittest.TestCase):
             ).astype(np.float32)
             prices = [500.0, 1200.0]
 
-            # Zero-shot mode falls back cleanly for GK
-            gk_res = clf.batch_predict_gk(vecs, prices)
-            self.assertEqual(gk_res, [([], 0.0, "zero-shot"), ([], 0.0, "zero-shot")])
+            # Zero-shot mode falls back cleanly for Generic Keywords
+            generic_keywords_res = clf.batch_predict_generic_keywords(vecs, prices)
+            self.assertEqual(generic_keywords_res, [([], 0.0, "zero-shot"), ([], 0.0, "zero-shot")])
 
-            # Batch predict Third Tag: row 0 uses BT override for Noodles; row 1 uses zero-shot cosine
+            # Batch predict Third Tag: row 0 uses Basic Type override for Noodles; row 1 uses zero-shot cosine
             third_res = clf.batch_predict_third_tag(
                 vecs,
                 names=["Mie Goreng", "Steamed Basmati"],
-                predicted_bts=["Noodles", "Rice"],
+                predicted_basic_types=["Noodles", "Rice"],
                 prices=prices,
             )
             self.assertEqual(len(third_res), 2)
@@ -140,7 +140,7 @@ class TestPerformanceOptimizations(unittest.TestCase):
             third_flipped = clf.batch_predict_third_tag(
                 vecs_flipped,
                 names=["Pasta Carbonara"],
-                predicted_bts=["Rice"],
+                predicted_basic_types=["Rice"],
                 prices=[1500.0],
             )
             self.assertEqual(third_flipped[0][0], "Western")

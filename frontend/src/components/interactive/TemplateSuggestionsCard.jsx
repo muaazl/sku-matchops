@@ -70,29 +70,29 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
         </Box>
 
         <Stack spacing={1.5}>
-          {suggestions.suggested_bt && (
+          {suggestions.suggested_basic_type && (
             <Box>
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
                 Suggested Basic Type
               </Typography>
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Typography variant="body2" fontWeight={500}>
-                  {suggestions.suggested_bt}
+                  {suggestions.suggested_basic_type}
                 </Typography>
-                {suggestions.bt_info && (
+                {suggestions.basic_type_info && (
                   <Chip
                     label={
-                      suggestions.bt_info.status === 'exact_dictionary_match'
+                      suggestions.basic_type_info.status === 'exact_dictionary_match'
                         ? 'Exact Dictionary'
-                        : suggestions.bt_info.status === 'fuzzy_snapped'
-                        ? `Fuzzy Snapped (from "${suggestions.bt_info.original}")`
+                        : suggestions.basic_type_info.status === 'fuzzy_snapped'
+                        ? `Fuzzy Snapped (from "${suggestions.basic_type_info.original}")`
                         : 'New / Unregistered'
                     }
                     size="small"
                     color={
-                      suggestions.bt_info.status === 'exact_dictionary_match'
+                      suggestions.basic_type_info.status === 'exact_dictionary_match'
                         ? 'success'
-                        : suggestions.bt_info.status === 'fuzzy_snapped'
+                        : suggestions.basic_type_info.status === 'fuzzy_snapped'
                         ? 'info'
                         : 'warning'
                     }
@@ -104,13 +104,13 @@ export function TemplateSuggestionsCard({ suggestions, loading }) {
             </Box>
           )}
 
-          {suggestions.gk_info && suggestions.gk_info.length > 0 && (
+          {suggestions.generic_keywords_info && suggestions.generic_keywords_info.length > 0 && (
             <Box>
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
                 Suggested Generic Keywords
               </Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {suggestions.gk_info.map((info, idx) => (
+                {suggestions.generic_keywords_info.map((info, idx) => (
                   <Tooltip
                     key={idx}
                     title={

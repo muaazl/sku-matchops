@@ -10,8 +10,22 @@ from engine.preprocessing.flavor_preprocessor import (
 )
 from engine.preprocessing.text_normalizer import (
     classify_ice_cream_packaging,
+    extract_weight_feature,
+    normalize_sku_text,
+    parse_tag_set,
+    standardize_sku_units,
     strip_weight_tokens,
 )
+from engine.preprocessing.weight_preprocessor import clean_price_value
+
+
+def _resolve_clean_text(match_row: dict) -> str:
+    """Returns clean_text from a catalog row, normalizing `name` if absent."""
+    clean = str(match_row.get("clean_text") or "").strip()
+    if clean and clean.lower() not in ("nan", "none"):
+        return clean
+    raw_name = str(match_row.get("name") or "").strip()
+    return normalize_sku_text(standardize_sku_units(raw_name)) if raw_name else ""
 
 
 class LogicGates:
@@ -27,23 +41,29 @@ class LogicGates:
         self,
         input_clean: str,
         cat_clean: str,
-        input_entities: dict[str, set[str]],
-        cat_entities: dict[str, set[str]],
+        input_brands: set[str],
+        input_flavors: set[str],
+        cat_brands: set[str],
+        cat_flavors: set[str],
         domain: str,
     ) -> tuple[bool, list[str], list[tuple[str, str]], float]:
         """
-        Attempts to swap brand and/or flavor entities from the input SKU into the catalog SKU
+        Attempts to swap brand and/or flavor tokens from the input SKU into the catalog SKU
         to see if they become a template match (fuzzy ratio >= 90%).
         Returns: (success, swaps_performed, replacements, ratio)
         """
-        swap_types = ["flavor"] if domain == config.DOMAIN_FOOD else ["brand", "flavor"]
+        swap_pairs = (
+            [("flavor", input_flavors, cat_flavors)]
+            if domain == config.DOMAIN_FOOD
+            else [("brand", input_brands, cat_brands), ("flavor", input_flavors, cat_flavors)]
+        )
         substituted = cat_clean.lower()
         swaps_performed = []
         replacements = []
 
-        for stype in swap_types:
-            in_set = {x.lower() for x in input_entities.get(stype, set()) if x}
-            cat_set = {x.lower() for x in cat_entities.get(stype, set()) if x}
+        for stype, raw_in, raw_cat in swap_pairs:
+            in_set = {x.lower() for x in raw_in if x}
+            cat_set = {x.lower() for x in raw_cat if x}
 
             if in_set and cat_set and in_set.isdisjoint(cat_set):
                 for c_ent in cat_set:
@@ -81,18 +101,14 @@ class LogicGates:
 
                 return p.sub(replace_match, text)
 
-            if "Name" in match_row:
-                match_row["Name"] = swap_str(match_row["Name"])
+            if "name" in match_row:
+                match_row["name"] = swap_str(match_row["name"])
             if "clean_text" in match_row:
                 match_row["clean_text"] = swap_str(match_row["clean_text"])
-
-            for bt_key in ["basictype", "BasicType"]:
-                if bt_key in match_row:
-                    match_row[bt_key] = swap_str(match_row[bt_key])
-
-            for gk_key in ["Generic keywords", "GenericKeywords"]:
-                if gk_key in match_row:
-                    match_row[gk_key] = swap_str(match_row[gk_key])
+            if "basic_type" in match_row:
+                match_row["basic_type"] = swap_str(match_row["basic_type"])
+            if "generic_keywords" in match_row:
+                match_row["generic_keywords"] = swap_str(match_row["generic_keywords"])
 
     def compare_entity_sets(
         self, set1: set[str], set2: set[str], raw_text1: str, raw_text2: str, entity_type: str = ""
@@ -147,17 +163,19 @@ class LogicGates:
     def apply_food_logic_gates(
         self,
         input_clean: str,
-        input_entities: dict[str, set[str]],
+        input_brands: set[str] | list[str] | None,
+        input_flavors: set[str] | list[str] | None,
         match_row: dict,
         raw_ai_score: float,
         input_price: float,
         input_description: str = "",
-        predicted_bt: str = "",
+        predicted_basic_type: str = "",
     ) -> tuple[float, str, str]:
         """Logic gates specific to the food domain."""
+        _ = input_brands
         score = float(raw_ai_score)
         reasons = []
-        cat_clean = match_row["clean_text"]
+        cat_clean = _resolve_clean_text(match_row)
 
         input_no_weights = strip_weight_tokens(input_clean)
         cat_no_weights = strip_weight_tokens(cat_clean)
@@ -168,13 +186,10 @@ class LogicGates:
             score = max(score, 100.0)
             reasons.append(f"Whole-SKU Fuzzy Match ({round(token_ratio)}%)")
 
-        raw_cat_ents = match_row.get("entities")
-        cat_entities = raw_cat_ents if isinstance(raw_cat_ents, dict) else {}
-        in_ents = input_entities if isinstance(input_entities, dict) else {}
-        input_flavors = in_ents.get("flavor", set())
-        catalog_flavors = cat_entities.get("flavor", set())
+        in_flavors = parse_tag_set(input_flavors)
+        catalog_flavors = parse_tag_set(match_row.get("flavor"))
 
-        input_flavors_resolved = self._resolve_flavors(input_flavors)
+        input_flavors_resolved = self._resolve_flavors(in_flavors)
         catalog_flavors_resolved = self._resolve_flavors(catalog_flavors)
 
         if not input_flavors_resolved and input_clean:
@@ -204,28 +219,24 @@ class LogicGates:
                 f"Flavor Mismatch: input has {sorted(input_flavors_resolved)}, catalog unspecified"
             )
 
-        if predicted_bt:
-            cand_bt = (
-                str(match_row.get("basictype", match_row.get("BasicType", "")) or "")
-                .strip()
-                .lower()
-            )
-            if cand_bt:
-                if cand_bt == predicted_bt.strip().lower():
+        if predicted_basic_type:
+            cand_basic_type = str(match_row.get("basic_type") or "").strip().lower()
+            if cand_basic_type:
+                if cand_basic_type == predicted_basic_type.strip().lower():
                     score += 0.10
-                    reasons.append(f"BasicType Match ({predicted_bt})")
+                    reasons.append(f"Basic Type Match ({predicted_basic_type})")
                 else:
                     is_fuzzy_bypass = False
-                    pred_bt_lower = predicted_bt.strip().lower()
+                    pred_basic_type_lower = predicted_basic_type.strip().lower()
                     strong_lexical_match = (
-                        pred_bt_lower not in input_no_weights
+                        pred_basic_type_lower not in input_no_weights
                         and len(cat_no_weights.split()) >= 2
                         and fuzz.token_set_ratio(input_no_weights, cat_no_weights) >= 85.0
                     )
                     if not strong_lexical_match:
                         score -= 0.15
                         reasons.append(
-                            f"BasicType Mismatch: catalog has '{cand_bt}' vs predicted '{predicted_bt}'"
+                            f"Basic Type Mismatch: catalog has '{cand_basic_type}' vs predicted '{predicted_basic_type}'"
                         )
 
         if unspecified_input_flavor:
@@ -253,7 +264,8 @@ class LogicGates:
     def apply_logic_gates(
         self,
         input_clean: str,
-        input_entities: dict[str, set[str]],
+        input_brands: set[str] | list[str] | None,
+        input_flavors: set[str] | list[str] | None,
         match_row: dict,
         raw_ai_score: float,
         input_price: float,
@@ -262,37 +274,40 @@ class LogicGates:
         domain: str = config.DOMAIN_MARKET,
         input_description: str = "",
         input_category: str = "",
-        predicted_bt: str = "",
+        predicted_basic_type: str = "",
     ) -> tuple[float, str, str]:
         """Main entry point to apply logic gates based on domain."""
         if domain == config.DOMAIN_FOOD:
             return self.apply_food_logic_gates(
                 input_clean,
-                input_entities,
+                input_brands,
+                input_flavors,
                 match_row,
                 raw_ai_score,
                 input_price,
                 input_description,
-                predicted_bt=predicted_bt,
+                predicted_basic_type=predicted_basic_type,
             )
 
         score = float(raw_ai_score)
         reasons = []
-        raw_cat_ents = match_row.get("entities")
-        cat_entities = raw_cat_ents if isinstance(raw_cat_ents, dict) else {}
-        in_ents = input_entities if isinstance(input_entities, dict) else {}
+        in_brands = parse_tag_set(input_brands)
+        in_flavors = parse_tag_set(input_flavors)
+        cat_brands = parse_tag_set(match_row.get("brand"))
+        cat_flavors = parse_tag_set(match_row.get("flavor"))
+        cat_clean = _resolve_clean_text(match_row)
         raw_cat_w = match_row.get("weight_val")
-        catalog_w_data = (
-            raw_cat_w
-            if isinstance(raw_cat_w, (tuple, list)) and len(raw_cat_w) >= 3
-            else (None, None, None)
-        )
+        if isinstance(raw_cat_w, (tuple, list)) and len(raw_cat_w) >= 3:
+            catalog_w_data = raw_cat_w
+        elif cat_clean:
+            catalog_w_data = extract_weight_feature(cat_clean)
+        else:
+            catalog_w_data = (None, None, None)
         input_w_data = (
             input_w_data
             if isinstance(input_w_data, (tuple, list)) and len(input_w_data) >= 3
             else (None, None, None)
         )
-        cat_clean = str(match_row.get("clean_text") or "")
         cat_no_weights = match_row.get("clean_no_weights") or strip_weight_tokens(cat_clean)
 
         token_ratio = fuzz.token_sort_ratio(input_no_weights, cat_no_weights)
@@ -335,15 +350,8 @@ class LogicGates:
                 return -10.0, "Rejected", f"Physical Form Conflict: {in_type} vs {cat_type}"
 
         is_ic_input = config.IC_TRIGGER_KEYWORD in input_clean
-        cat_g_keywords = str(
-            match_row.get("Generic keywords", match_row.get("GenericKeywords", ""))
-        ).lower()
-        cat_categories = str(
-            match_row.get("category")
-            or match_row.get("Categories")
-            or match_row.get("Category")
-            or ""
-        ).lower()
+        cat_g_keywords = str(match_row.get("generic_keywords") or "").lower()
+        cat_categories = str(match_row.get("category") or "").lower()
         is_ic_catalog = any(
             config.IC_TRIGGER_KEYWORD in s for s in [cat_clean, cat_g_keywords, cat_categories]
         )
@@ -363,14 +371,12 @@ class LogicGates:
                 )
 
         if not is_fuzzy_bypass:
-            in_brands = in_ents.get("brand", set())
-            cat_brands = cat_entities.get("brand", set())
             brand_check = self.compare_entity_sets(
                 in_brands, cat_brands, input_clean, cat_clean, "brand"
             )
             flavor_check = self.compare_entity_sets(
-                in_ents.get("flavor", set()),
-                cat_entities.get("flavor", set()),
+                in_flavors,
+                cat_flavors,
                 input_clean,
                 cat_clean,
                 "flavor",
@@ -380,29 +386,15 @@ class LogicGates:
                 return (
                     -10.0,
                     "Rejected",
-                    f"Brand Conflict: {in_brands} vs {cat_brands}",
+                    f"Brand Conflict: {sorted(in_brands)} vs {sorted(cat_brands)}",
                 )
 
             if flavor_check == "Conflict":
                 return (
                     -10.0,
                     "Rejected",
-                    f"Flavor Conflict: {in_ents.get('flavor')} vs {cat_entities.get('flavor')}",
+                    f"Flavor Conflict: {sorted(in_flavors)} vs {sorted(cat_flavors)}",
                 )
-
-            for attr in ["variant", "scent", "active ingredient"]:
-                attr_check = self.compare_entity_sets(
-                    in_ents.get(attr, set()),
-                    cat_entities.get(attr, set()),
-                    input_clean,
-                    cat_clean,
-                    attr,
-                )
-                if attr_check == "Conflict":
-                    score -= 0.15
-                    reasons.append(
-                        f"{attr.capitalize()} Penalty: {in_ents.get(attr)} vs {cat_entities.get(attr)}"
-                    )
 
         weight_matched = False
         if input_w_data[0] is not None and catalog_w_data[0] is not None:
@@ -428,7 +420,8 @@ class LogicGates:
         if score < 0.85 and weight_matched:
             try:
                 p_input = float(input_price)
-                p_catalog = float(match_row.get("Price", 0))
+                p_catalog = clean_price_value(match_row.get("price"))
+                p_catalog = float(p_catalog or 0.0)
                 if p_input > 0 and p_catalog > 0:
                     if abs(p_input - p_catalog) <= 75:
                         score += 0.15
@@ -441,46 +434,25 @@ class LogicGates:
 
         in_cat = str(input_category).strip().lower() if input_category else ""
         if in_cat and in_cat not in ("", "nan"):
-            catalog_cat = (
-                str(
-                    match_row.get("category")
-                    or match_row.get("Categories")
-                    or match_row.get("Category")
-                    or ""
-                )
-                .strip()
-                .lower()
-            )
+            catalog_cat = str(match_row.get("category") or "").strip().lower()
             if catalog_cat and in_cat in catalog_cat:
                 score += 0.05
                 reasons.append("Category Match Bonus")
 
-        if predicted_bt and not is_fuzzy_bypass:
-            cand_bt = (
-                str(match_row.get("basictype", match_row.get("BasicType", ""))).strip().lower()
-            )
-            if cand_bt and predicted_bt.strip().lower() == cand_bt:
-                in_b = (
-                    input_entities.get("brand", set())
-                    if isinstance(input_entities, dict)
-                    else set()
+        if predicted_basic_type and not is_fuzzy_bypass:
+            cand_basic_type = str(match_row.get("basic_type") or "").strip().lower()
+            if cand_basic_type and predicted_basic_type.strip().lower() == cand_basic_type:
+                b_check = self.compare_entity_sets(
+                    in_brands, cat_brands, input_clean, cat_clean, "brand"
                 )
-                cat_b = (
-                    cat_entities.get("brand", set()) if isinstance(cat_entities, dict) else set()
+                f_check = self.compare_entity_sets(
+                    in_flavors, cat_flavors, input_clean, cat_clean, "flavor"
                 )
-                in_f = (
-                    input_entities.get("flavor", set())
-                    if isinstance(input_entities, dict)
-                    else set()
-                )
-                cat_f = (
-                    cat_entities.get("flavor", set()) if isinstance(cat_entities, dict) else set()
-                )
-                b_check = self.compare_entity_sets(in_b, cat_b, input_clean, cat_clean, "brand")
-                f_check = self.compare_entity_sets(in_f, cat_f, input_clean, cat_clean, "flavor")
                 if b_check != "Conflict" and f_check != "Conflict":
                     score += 0.18
-                    reasons.append(f"Predicted BT Alignment Boost (+0.18: {predicted_bt})")
+                    reasons.append(
+                        f"Predicted Basic Type Alignment Boost (+0.18: {predicted_basic_type})"
+                    )
 
         status = (
             "High Confidence"

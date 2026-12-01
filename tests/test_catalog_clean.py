@@ -8,9 +8,10 @@ def test_catalog_search_dataset_catalog_no_duplicate_keys():
     mock_conn = MagicMock()
     mock_conn.execute.return_value.scalar.return_value = 1
     # Mock row tuple matching:
-    # id, name, brand, flavor, basictype, generic_keywords, price, category, region, description
+    # id, db_uid, name, brand, flavor, basic_type, generic_keywords, price, category, region, description, seller_category
     mock_row = (
         88434,
+        "10_great_wall_staples#occ_1",
         "10 Great Wall Staples",
         "",
         None,
@@ -20,6 +21,7 @@ def test_catalog_search_dataset_catalog_no_duplicate_keys():
         "Stationery",
         None,
         None,
+        "STATIONERY",
     )
     mock_conn.execute.return_value.fetchall.return_value = [mock_row]
 
@@ -33,20 +35,22 @@ def test_catalog_search_dataset_catalog_no_duplicate_keys():
     # Expected clean keys
     expected_keys = {
         "id",
+        "db_uid",
         "name",
         "brand",
         "flavor",
-        "basictype",
+        "basic_type",
         "generic_keywords",
         "price",
         "category",
         "region",
         "description",
+        "seller_category",
         "count",
     }
     assert set(item.keys()) == expected_keys
 
-    # Strictly assert NO capitalized duplicate keys exist
+    # Strictly assert NO capitalized duplicate or legacy keys exist
     forbidden_duplicates = [
         "Name",
         "Brand",
@@ -56,16 +60,22 @@ def test_catalog_search_dataset_catalog_no_duplicate_keys():
         "Category",
         "Region",
         "Description",
+        "basictype",
+        "Merchant",
+        "merchant",
+        "SellerCategory",
     ]
     for dup in forbidden_duplicates:
         assert dup not in item, f"Found duplicate key '{dup}' in catalog item: {item}"
 
     assert item["id"] == "88434"
+    assert item["db_uid"] == "10_great_wall_staples#occ_1"
     assert item["name"] == "10 Great Wall Staples"
-    assert item["basictype"] == "Staple Pins"
+    assert item["basic_type"] == "Staple Pins"
     assert item["generic_keywords"] == "Stationery, Staple Pins"
     assert item["price"] == 50.0
     assert item["category"] == "Stationery"
+    assert item["seller_category"] == "STATIONERY"
 
 
 def test_catalog_search_dataset_brands_no_redundant_aliases():
@@ -90,25 +100,27 @@ def test_catalog_search_dataset_brands_no_redundant_aliases():
     assert item["is_weak"] is False
 
 
-def test_catalog_search_dataset_bt_gk_map_no_redundant_name():
-    """Verify search_catalog for dataset='bt_gk_map' returns bt without duplicate name key."""
+def test_catalog_search_dataset_basic_type_generic_keywords_map_no_redundant_name():
+    """Verify search_catalog for dataset='basic_type_generic_keywords_map' returns basic_type without duplicate name key."""
     mock_conn = MagicMock()
     mock_conn.execute.return_value.scalar.return_value = 1
     # Mock row tuple matching:
-    # id, basictype, generic_keywords, gk_count, catalog_count
+    # id, basic_type, generic_keywords, generic_keywords_count, catalog_count
     mock_row = (1, "Staple Pins", "Stationery, Staple Pins", 2, 10)
     mock_conn.execute.return_value.fetchall.return_value = [mock_row]
 
     with patch("backend.repositories.catalog_repository.get_connection", return_value=mock_conn):
-        res = search_catalog(dataset="bt_gk_map", domain="market", page=1, page_size=25)
+        res = search_catalog(
+            dataset="basic_type_generic_keywords_map", domain="market", page=1, page_size=25
+        )
 
     assert len(res["results"]) == 1
     item = res["results"][0]
-    assert "bt" in item
+    assert "basic_type" in item
     assert "name" not in item
-    assert item["bt"] == "Staple Pins"
-    assert item["gks"] == "Stationery, Staple Pins"
-    assert item["gk_count"] == 2
+    assert item["basic_type"] == "Staple Pins"
+    assert item["generic_keywords"] == "Stationery, Staple Pins"
+    assert item["generic_keywords_count"] == 2
     assert item["count"] == 10
 
 
@@ -125,9 +137,9 @@ def test_catalog_snapshot_feather_endpoints():
         get_dictionaries_snapshot,
     )
 
-    mock_cat = pd.DataFrame([{"Name": "Item A", "Price": 100.0, "clean_text": "item a"}])
-    mock_brands = pd.DataFrame([{"Brand Name": "Brand X", "Aliases": "bx"}])
-    mock_dicts = {"gk": ["dairy"], "bt": ["milk"], "category": ["groceries"]}
+    mock_cat = pd.DataFrame([{"name": "Item A", "price": 100.0, "clean_text": "item a"}])
+    mock_brands = pd.DataFrame([{"name": "Brand X", "aliases": "bx"}])
+    mock_dicts = {"generic_keywords": ["dairy"], "basic_type": ["milk"], "category": ["groceries"]}
 
     with (
         patch(
@@ -144,14 +156,14 @@ def test_catalog_snapshot_feather_endpoints():
         assert resp_cat.media_type == "application/octet-stream"
         df_cat = feather.read_feather(io.BytesIO(resp_cat.body))
         assert len(df_cat) == 1
-        assert df_cat.iloc[0]["Name"] == "Item A"
+        assert df_cat.iloc[0]["name"] == "Item A"
 
         # 2. Brands Feather snapshot
         resp_brands = get_brands_feather_snapshot("market")
         assert resp_brands.media_type == "application/octet-stream"
         df_brands = feather.read_feather(io.BytesIO(resp_brands.body))
         assert len(df_brands) == 1
-        assert df_brands.iloc[0]["Brand Name"] == "Brand X"
+        assert df_brands.iloc[0]["name"] == "Brand X"
 
         # 3. Dictionaries JSON snapshot
         dicts = get_dictionaries_snapshot("market")
@@ -183,7 +195,8 @@ def test_engine_fetches_snapshot_from_backend(tmp_path):
         mock_cat_resp = MagicMock(status_code=200, content=buf_cat.getvalue())
         mock_brands_resp = MagicMock(status_code=200, content=buf_brands.getvalue())
         mock_dicts_resp = MagicMock(
-            status_code=200, text='{"gk": ["spice"], "bt": ["curry"], "region": ["south"]}'
+            status_code=200,
+            text='{"generic_keywords": ["spice"], "basic_type": ["curry"], "region": ["south"]}',
         )
 
         def mock_get(url, **kwargs):

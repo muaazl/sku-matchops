@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from collections.abc import Callable
 from typing import Any
@@ -14,16 +15,25 @@ from engine.preprocessing.text_normalizer import (
     format_catalog_row_for_reranker,
     format_matcher_rerank_text,
     normalize_sku_text,
+    parse_tag_set,
     prepare_ner_text,
     standardize_sku_units,
     strip_weight_tokens,
 )
 from engine.preprocessing.weight_preprocessor import (
-    resolve_bt_consensus_indices,
+    resolve_basic_type_consensus_indices,
     resolve_weight_bypass_candidate,
 )
 
 logger = logging.getLogger("matchops.matcher")
+
+
+def _normalize_catalog_record(rec: dict[str, Any]) -> dict[str, Any]:
+    """Replaces scalar NaN/pd.NA values with None while preserving nested structures."""
+    return {
+        k: (None if (v is pd.NA or (isinstance(v, float) and math.isnan(v))) else v)
+        for k, v in rec.items()
+    }
 
 
 def is_better_gated_candidate(
@@ -48,10 +58,10 @@ def is_better_gated_candidate(
 
 
 def filter_matched_generic_keywords(
-    match_gk: str,
+    match_generic_keywords: str,
     domain: str,
     clean_input: str,
-    input_entities: dict | None,
+    input_flavors: set[str] | list[str] | None,
     winner_row: dict | Any,
     rules: Any = None,
     flavor_categories: dict | None = None,
@@ -61,14 +71,14 @@ def filter_matched_generic_keywords(
     specific_flavor_pattern: Any = None,
 ) -> str:
     """Filters mismatched flavor/generic keywords from a matched catalog SKU."""
-    if not match_gk:
+    if not match_generic_keywords:
         return ""
 
     if domain == config.DOMAIN_FOOD and flavor_categories:
         input_meats, input_seafoods, input_vegs = triage_input_flavors(
-            rules, flavor_categories, input_entities, winner_row
+            rules, flavor_categories, input_flavors, winner_row
         )
-        kws = [k.strip() for k in str(match_gk).split(",") if k.strip()]
+        kws = [k.strip() for k in str(match_generic_keywords).split(",") if k.strip()]
         filtered_kws = []
         food_flavors = getattr(rules, "food_flavors_dict", {}) if rules is not None else {}
 
@@ -109,18 +119,14 @@ def filter_matched_generic_keywords(
                 filtered_kws.append(kw)
         return ", ".join(filtered_kws)
 
-    flavors: set[str] = set()
-    if input_entities and isinstance(input_entities, dict):
-        flavors.update(x.lower() for x in input_entities.get("flavor", set()) if x)
-    cat_ents = winner_row.get("entities")
-    if isinstance(cat_ents, dict):
-        flavors.update(x.lower() for x in cat_ents.get("flavor", set()) if x)
+    flavors = parse_tag_set(input_flavors)
+    flavors.update(parse_tag_set(winner_row.get("flavor")))
 
     if flavors:
-        kws = [k.strip() for k in str(match_gk).split(",") if k.strip()]
+        kws = [k.strip() for k in str(match_generic_keywords).split(",") if k.strip()]
         return ", ".join(kw for kw in kws if not any(f in kw.lower() for f in flavors))
 
-    return str(match_gk)
+    return str(match_generic_keywords)
 
 
 class SKUMatcher:
@@ -158,9 +164,9 @@ class SKUMatcher:
 
             def get_all_terms_for(name: str) -> set[str]:
                 terms = {name.lower()}
-                row = brands_df[brands_df["Flavor Name"].str.lower() == name.lower()]
+                row = brands_df[brands_df["name"].str.lower() == name.lower()]
                 if not row.empty:
-                    aliases_str = str(row.iloc[0].get("Aliases", ""))
+                    aliases_str = str(row.iloc[0].get("aliases", ""))
                     if aliases_str and aliases_str.lower() not in ("none", "nan"):
                         terms.update(x.strip().lower() for x in aliases_str.split(",") if x.strip())
                 pluralized = []
@@ -214,11 +220,10 @@ class SKUMatcher:
             force_sync=force_sync,
         )
         self.raw_catalog = self.raw_catalog.reset_index(drop=True)
-        self._catalog_records: list[dict[str, Any]] = self.raw_catalog.to_dict(orient="records")
-        self._catalog_bts_lower: list[str] = [
-            str(rec.get("basictype", rec.get("BasicType", "")) or "").strip().lower()
-            for rec in self._catalog_records
-        ]
+        self._catalog_records: list[dict[str, Any]] = []
+        self._catalog_basic_types_lower: list[str] = []
+        self._catalog_by_uid: dict[str, dict[str, Any]] = {}
+        self._ensure_catalog_lookup()
 
         self.exact_match_map: dict[str, list[int]] = {}
         self.token_sorted_map: dict[str, list[int]] = {}
@@ -233,7 +238,7 @@ class SKUMatcher:
             if "clean_no_weights" in cols
             else [None] * n_rows
         )
-        name_col = self.raw_catalog["Name"].tolist() if "Name" in cols else [""] * n_rows
+        name_col = self.raw_catalog["name"].tolist() if "name" in cols else [""] * n_rows
 
         for i, (raw_clean, raw_no_w, raw_name) in enumerate(zip(clean_col, no_w_col, name_col)):
             clean_txt = str(raw_clean or "").strip()
@@ -248,11 +253,46 @@ class SKUMatcher:
             if sorted_tokens and sorted_tokens != "None":
                 self.token_sorted_map.setdefault(sorted_tokens, []).append(i)
 
+    def _ensure_catalog_lookup(self) -> list[dict[str, Any]]:
+        """Rebuilds cached catalog records and db_uid lookup when raw_catalog changes."""
+        cat_records = getattr(self, "_catalog_records", None)
+        if (
+            not cat_records
+            or len(cat_records) != len(self.raw_catalog)
+            or getattr(self, "_catalog_by_uid", None) is None
+        ):
+            cat_records = [
+                _normalize_catalog_record(rec) for rec in self.raw_catalog.to_dict(orient="records")
+            ]
+            self._catalog_records = cat_records
+            self._catalog_basic_types_lower = [
+                str(rec.get("basic_type", "") or "").strip().lower() for rec in cat_records
+            ]
+            self._catalog_by_uid = {
+                str(rec["db_uid"]): rec for rec in cat_records if rec.get("db_uid")
+            }
+        return cat_records
+
+    def hydrate_candidate_from_catalog(self, cand: dict[str, Any]) -> dict[str, Any]:
+        """Enriches a lean Qdrant candidate dict with full in-memory catalog fields by db_uid."""
+        self._ensure_catalog_lookup()
+        uid = cand.get("db_uid")
+        if not uid:
+            return cand
+        full_rec = self._catalog_by_uid.get(str(uid))
+        if not full_rec:
+            return cand
+        hydrated = dict(full_rec)
+        for key, val in cand.items():
+            if key == "_qdrant_score_" or val not in (None, "") or hydrated.get(key) is None:
+                hydrated[key] = val
+        return hydrated
+
     def search_candidates(
         self,
         input_vec_dense: np.ndarray,
         input_vec_sparse: dict[str, float] | None = None,
-        bt_filter: str | None = None,
+        basic_type_filter: str | None = None,
         input_vec_bm25: dict[str, float] | None = None,
     ) -> pd.DataFrame:
         """Retrieves top-K candidates from the vector store using hybrid RRF search."""
@@ -261,23 +301,25 @@ class SKUMatcher:
             sparse_vec_dict=input_vec_sparse,
             domain=self.domain,
             top_k=config.TOP_K_RETRIEVAL,
-            bt_filter=bt_filter,
+            basic_type_filter=basic_type_filter,
             bm25_vec_dict=input_vec_bm25,
         )
-        return pd.DataFrame(hits) if hits else pd.DataFrame()
+        hydrated = [self.hydrate_candidate_from_catalog(hit) for hit in hits] if hits else []
+        return pd.DataFrame(hydrated) if hydrated else pd.DataFrame()
 
     def _evaluate_candidate_pool(
         self,
         scored_cands: list[tuple[float, dict[str, Any]]],
         gate_limit: int,
         clean_input: str,
-        input_entities: dict[str, set[str]],
+        input_brands: set[str],
+        input_flavors: set[str],
         input_price: float,
         input_w_data: tuple,
         input_no_weights: str,
         input_description: str,
         input_category: str,
-        predicted_bt: str | None,
+        predicted_basic_type: str | None,
     ) -> tuple[dict[str, Any] | None, float, str, str]:
         """Applies logic gates across top scored candidates and returns the winning candidate."""
         best_row = None
@@ -289,7 +331,8 @@ class SKUMatcher:
         for cand_score, cand_row in scored_cands[:gate_limit]:
             gated_score, gated_status, gated_reasons = self.rules.apply_logic_gates(
                 clean_input,
-                input_entities,
+                input_brands,
+                input_flavors,
                 cand_row,
                 cand_score,
                 input_price,
@@ -298,11 +341,11 @@ class SKUMatcher:
                 domain=self.domain,
                 input_description=input_description,
                 input_category=input_category,
-                predicted_bt=predicted_bt,
+                predicted_basic_type=predicted_basic_type or "",
             )
-            cand_clean = str(cand_row.get("clean_text", cand_row.get("Name", "")))
+            cand_clean = str(cand_row.get("clean_text", cand_row.get("name", "")))
             best_clean = (
-                str(best_row.get("clean_text", best_row.get("Name", "")))
+                str(best_row.get("clean_text", best_row.get("name", "")))
                 if best_row is not None
                 else None
             )
@@ -386,21 +429,12 @@ class SKUMatcher:
             [],
         )
         descriptions, categories = [], []
-        cols = input_df.columns
-        name_col = "Name" if "Name" in cols else (cols[0] if len(cols) > 0 else None)
-        desc_col = (
-            "Description"
-            if "Description" in cols
-            else ("description" if "description" in cols else None)
-        )
-        cat_col = "Category" if "Category" in cols else ("category" if "category" in cols else None)
-        price_col = "Price" if "Price" in cols else ("price" if "price" in cols else None)
-
+        cols = set(input_df.columns)
         n_inputs = len(input_df)
-        names = input_df[name_col].tolist() if name_col else [""] * n_inputs
-        descs = input_df[desc_col].tolist() if desc_col else [""] * n_inputs
-        cats = input_df[cat_col].tolist() if cat_col else [""] * n_inputs
-        raw_prices = input_df[price_col].tolist() if price_col else [0] * n_inputs
+        names = input_df["name"].tolist() if "name" in cols else [""] * n_inputs
+        descs = input_df["description"].tolist() if "description" in cols else [""] * n_inputs
+        cats = input_df["category"].tolist() if "category" in cols else [""] * n_inputs
+        raw_prices = input_df["price"].tolist() if "price" in cols else [0] * n_inputs
 
         for raw_name, raw_desc, raw_cat, raw_price in zip(names, descs, cats, raw_prices):
             name = str(raw_name if (raw_name is not None and not pd.isna(raw_name)) else "")
@@ -424,20 +458,13 @@ class SKUMatcher:
             except (ValueError, TypeError):
                 prices.append(0.0)
 
-        cat_records = getattr(self, "_catalog_records", None)
-        if cat_records is None or len(cat_records) != len(self.raw_catalog):
-            cat_records = self.raw_catalog.to_dict(orient="records")
-            self._catalog_records = cat_records
-            self._catalog_bts_lower = [
-                str(rec.get("basictype", rec.get("BasicType", "")) or "").strip().lower()
-                for rec in cat_records
-            ]
-        cat_bts_lower = self._catalog_bts_lower
+        cat_records = self._ensure_catalog_lookup()
+        cat_basic_types_lower = self._catalog_basic_types_lower
 
         ai_indices: list[int] = []
         pending_exact: dict[int, list[int]] = {}
         pending_fuzzy: dict[int, list[int]] = {}
-        needs_bt_or_ai_indices: list[int] = []
+        needs_basic_type_or_ai_indices: list[int] = []
         bypass_results: list[tuple | None] = [None] * len(raw_names)
         logger.info("[MATCH] Executing exact-match and deterministic rules fast-path...")
 
@@ -447,7 +474,7 @@ class SKUMatcher:
 
             if not clean_input or clean_input == "None":
                 ai_indices.append(i)
-                needs_bt_or_ai_indices.append(i)
+                needs_basic_type_or_ai_indices.append(i)
                 continue
 
             cat_indices = self.exact_match_map.get(clean_input)
@@ -460,16 +487,16 @@ class SKUMatcher:
 
                 if not cat_indices:
                     ai_indices.append(i)
-                    needs_bt_or_ai_indices.append(i)
+                    needs_basic_type_or_ai_indices.append(i)
                     continue
 
                 if (
                     len(cat_indices) == 1
                     or self.classifier is None
-                    or len({cat_bts_lower[idx] for idx in cat_indices}) <= 1
+                    or len({cat_basic_types_lower[idx] for idx in cat_indices}) <= 1
                 ):
-                    consensus_indices = resolve_bt_consensus_indices(
-                        cat_records, cat_indices, cat_bts_lower=cat_bts_lower
+                    consensus_indices = resolve_basic_type_consensus_indices(
+                        cat_records, cat_indices, cat_basic_types_lower=cat_basic_types_lower
                     )
                     bypass_results[i] = (
                         cat_records[consensus_indices[0]],
@@ -479,7 +506,7 @@ class SKUMatcher:
                     )
                 else:
                     pending_exact[i] = cat_indices
-                    needs_bt_or_ai_indices.append(i)
+                    needs_basic_type_or_ai_indices.append(i)
                 continue
 
             sorted_input_tokens = " ".join(sorted(str(input_no_weights).split()))
@@ -492,10 +519,10 @@ class SKUMatcher:
                 if (
                     len(cand_indices) == 1
                     or self.classifier is None
-                    or len({cat_bts_lower[idx] for idx in cand_indices}) <= 1
+                    or len({cat_basic_types_lower[idx] for idx in cand_indices}) <= 1
                 ):
-                    consensus_cands = resolve_bt_consensus_indices(
-                        cat_records, cand_indices, cat_bts_lower=cat_bts_lower
+                    consensus_cands = resolve_basic_type_consensus_indices(
+                        cat_records, cand_indices, cat_basic_types_lower=cat_basic_types_lower
                     )
                     selected_idx, weight_reason = resolve_weight_bypass_candidate(
                         cat_records, consensus_cands, input_w_data
@@ -508,51 +535,54 @@ class SKUMatcher:
                     )
                 else:
                     pending_fuzzy[i] = cand_indices
-                    needs_bt_or_ai_indices.append(i)
+                    needs_basic_type_or_ai_indices.append(i)
             else:
                 ai_indices.append(i)
-                needs_bt_or_ai_indices.append(i)
+                needs_basic_type_or_ai_indices.append(i)
 
         input_dense_embs: dict[int, np.ndarray] = {}
         input_bm25_embs: dict[int, dict[str, float]] = {}
         input_sparse_embs: dict[int, dict[str, float] | None] = {}
-        bt_filters: list[str | None] = [None] * len(raw_names)
+        basic_type_filters: list[str | None] = [None] * len(raw_names)
 
-        if needs_bt_or_ai_indices:
-            sub_clean = [clean_inputs[idx] for idx in needs_bt_or_ai_indices]
-            sub_descs = [descriptions[idx] for idx in needs_bt_or_ai_indices]
-            sub_cats = [categories[idx] for idx in needs_bt_or_ai_indices]
+        if needs_basic_type_or_ai_indices:
+            sub_clean = [clean_inputs[idx] for idx in needs_basic_type_or_ai_indices]
+            sub_descs = [descriptions[idx] for idx in needs_basic_type_or_ai_indices]
+            sub_cats = [categories[idx] for idx in needs_basic_type_or_ai_indices]
             encoded = self.embedder.embed_weighted_sku(
                 sub_clean, sub_descs, sub_cats, weights=config.MATCHER_WEIGHTS
             )
             sub_dense = encoded["dense"]
             sub_bm25 = encoded.get("bm25") or []
             sub_sparse = encoded.get("sparse") or []
-            for pos, orig_idx in enumerate(needs_bt_or_ai_indices):
+            for pos, orig_idx in enumerate(needs_basic_type_or_ai_indices):
                 input_dense_embs[orig_idx] = sub_dense[pos]
                 input_bm25_embs[orig_idx] = sub_bm25[pos] if pos < len(sub_bm25) else {}
                 input_sparse_embs[orig_idx] = sub_sparse[pos] if pos < len(sub_sparse) else None
 
             if self.classifier:
-                sub_prices = [prices[idx] for idx in needs_bt_or_ai_indices]
-                sub_raw_names = [raw_names[idx] for idx in needs_bt_or_ai_indices]
-                bt_preds = self.classifier.batch_predict_bt(
+                sub_prices = [prices[idx] for idx in needs_basic_type_or_ai_indices]
+                sub_raw_names = [raw_names[idx] for idx in needs_basic_type_or_ai_indices]
+                basic_type_preds = self.classifier.batch_predict_basic_type(
                     np.array(sub_dense),
                     sub_prices,
                     sku_names=sub_raw_names,
                     sku_descriptions=sub_descs,
                 )
-                for pos, p_res in enumerate(bt_preds):
+                for pos, p_res in enumerate(basic_type_preds):
                     if p_res:
-                        bt_tag, conf, src, _ = p_res
-                        threshold = config.get_bt_confidence_threshold(src)
+                        basic_type_tag, conf, src, _ = p_res
+                        threshold = config.get_basic_type_confidence_threshold(src)
                         if conf >= threshold:
-                            bt_filters[needs_bt_or_ai_indices[pos]] = bt_tag
+                            basic_type_filters[needs_basic_type_or_ai_indices[pos]] = basic_type_tag
 
         for i, cat_indices in pending_exact.items():
-            conf_bt = bt_filters[i]
-            consensus_indices = resolve_bt_consensus_indices(
-                cat_records, cat_indices, conf_bt=conf_bt, cat_bts_lower=cat_bts_lower
+            conf_basic_type = basic_type_filters[i]
+            consensus_indices = resolve_basic_type_consensus_indices(
+                cat_records,
+                cat_indices,
+                conf_basic_type=conf_basic_type,
+                cat_basic_types_lower=cat_basic_types_lower,
             )
             selected_idx = consensus_indices[0]
             bypass_results[i] = (
@@ -563,9 +593,12 @@ class SKUMatcher:
             )
 
         for i, cand_indices in pending_fuzzy.items():
-            conf_bt = bt_filters[i]
-            valid_cands = resolve_bt_consensus_indices(
-                cat_records, cand_indices, conf_bt=conf_bt, cat_bts_lower=cat_bts_lower
+            conf_basic_type = basic_type_filters[i]
+            valid_cands = resolve_basic_type_consensus_indices(
+                cat_records,
+                cand_indices,
+                conf_basic_type=conf_basic_type,
+                cat_basic_types_lower=cat_basic_types_lower,
             )
             if valid_cands:
                 selected_idx, weight_reason = resolve_weight_bypass_candidate(
@@ -585,7 +618,8 @@ class SKUMatcher:
         if progress_callback:
             progress_callback(10.0)
 
-        ai_entities: dict[int, dict[str, set[str]]] = {}
+        ai_brands: dict[int, set[str]] = {}
+        ai_flavors: dict[int, set[str]] = {}
         all_ner_texts = [
             prepare_ner_text(build_ner_input_text(raw_names[i], descriptions[i], categories[i]))
             for i in range(len(raw_names))
@@ -594,10 +628,12 @@ class SKUMatcher:
         if self.ner and all_ner_texts:
             extracted_entities = self.ner.batch_extract_entities(all_ner_texts)
             for i, ents in enumerate(extracted_entities):
-                ai_entities[i] = ents
+                ai_brands[i] = parse_tag_set((ents or {}).get("brand"))
+                ai_flavors[i] = parse_tag_set((ents or {}).get("flavor"))
         else:
             for i in range(len(all_ner_texts)):
-                ai_entities[i] = {}
+                ai_brands[i] = set()
+                ai_flavors[i] = set()
 
         if progress_callback:
             progress_callback(30.0)
@@ -616,13 +652,9 @@ class SKUMatcher:
         stripped_batch_indices = []
 
         for i in ai_indices:
-            if (
-                getattr(config, "ENABLE_BRAND_STRIPPED_SEARCH", True)
-                and ai_entities.get(i)
-                and any(ai_entities[i].get("brand", []))
-            ):
+            if getattr(config, "ENABLE_BRAND_STRIPPED_SEARCH", True) and ai_brands.get(i):
                 brand_stripped = clean_inputs[i]
-                for b in ai_entities[i].get("brand", []):
+                for b in ai_brands[i]:
                     pattern = re.compile(r"\b" + re.escape(b) + r"\b", re.IGNORECASE)
                     brand_stripped = pattern.sub("", brand_stripped)
                 brand_stripped = " ".join(brand_stripped.split()).strip()
@@ -659,11 +691,11 @@ class SKUMatcher:
             bm25 = input_bm25_embs.get(i, {})
             sparse = input_sparse_embs.get(i)
 
-            if bt_filters[i]:
+            if basic_type_filters[i]:
                 search_dense.append(dense)
                 search_bm25.append(bm25)
                 search_sparse.append(sparse)
-                search_filters.append(bt_filters[i])
+                search_filters.append(basic_type_filters[i])
                 search_map.append((i, "filtered"))
 
             search_dense.append(dense)
@@ -692,7 +724,9 @@ class SKUMatcher:
             )
             for res_idx, candidates_list in enumerate(all_candidates):
                 sku_idx, q_type = search_map[res_idx]
-                sku_candidates[sku_idx][q_type] = candidates_list or []
+                sku_candidates[sku_idx][q_type] = [
+                    self.hydrate_candidate_from_catalog(cand) for cand in (candidates_list or [])
+                ]
 
         if progress_callback:
             progress_callback(50.0)
@@ -703,9 +737,12 @@ class SKUMatcher:
 
         for i in ai_indices:
             clean_in_no_w = input_no_weights_list[i]
-            in_ents = ai_entities.get(i) or {}
-            in_bf_key = "flavor" if self.domain == config.DOMAIN_FOOD else "brand"
-            in_brand_or_flavor = ", ".join(sorted(str(x) for x in in_ents.get(in_bf_key, []) if x))
+            in_bf_set = (
+                ai_flavors.get(i, set())
+                if self.domain == config.DOMAIN_FOOD
+                else ai_brands.get(i, set())
+            )
+            in_brand_or_flavor = ", ".join(sorted(in_bf_set))
             formatted_query = format_matcher_rerank_text(
                 name=clean_in_no_w,
                 seller_category=categories[i],
@@ -725,7 +762,7 @@ class SKUMatcher:
                     -round(float(c.get("_qdrant_score_", 0.0) or 0.0), 6),
                     str(c.get("clean_text", "")),
                     format_catalog_row_for_reranker(c, domain=self.domain),
-                    str(c.get("basictype", c.get("BasicType", ""))),
+                    str(c.get("basic_type", "")),
                     str(c.get("db_uid", "")),
                 )
             )
@@ -818,50 +855,52 @@ class SKUMatcher:
             input_description = descriptions[i]
             input_category = categories[i]
 
+            in_brands = ai_brands.get(i, set())
+            in_flavors = ai_flavors.get(i, set())
+            input_w_data = input_w_data_list[i]
+
             if bypass_results[i]:
                 best_match_row, final_score, status, reasons = bypass_results[i]
-                input_entities = ai_entities.get(i)
-                input_w_data = input_w_data_list[i]
             else:
-                input_entities, input_w_data = ai_entities[i], input_w_data_list[i]
-                bt_filter = bt_filters[i]
+                basic_type_filter = basic_type_filters[i]
 
                 best_match_row = None
                 final_score = -10.0
                 status = "Rejected"
                 reasons = "No candidates found"
-                bt_used = False
+                basic_type_used = False
 
-                if bt_filter:
+                if basic_type_filter:
                     candidates_filtered = score_candidates(sku_candidates[i]["filtered"], i)
                     if candidates_filtered:
                         best_f, f_score, f_status, f_reasons = self._evaluate_candidate_pool(
                             candidates_filtered,
                             gate_limit,
                             clean_input,
-                            input_entities,
+                            in_brands,
+                            in_flavors,
                             current_input_price,
                             input_w_data,
                             input_no_weights,
                             input_description,
                             input_category,
-                            bt_filter,
+                            basic_type_filter,
                         )
                         if f_status == "High Confidence":
                             best_match_row = best_f
                             final_score = f_score
                             status = f_status
-                            reasons = f"BT-Filtered ({bt_filter}) | {f_reasons}"
-                            bt_used = True
+                            reasons = f"Basic Type Filtered ({basic_type_filter}) | {f_reasons}"
+                            basic_type_used = True
                         else:
                             best_match_row_fallback = best_f
                             final_score_fallback = f_score
                             status_fallback = f_status
                             reasons_fallback = (
-                                f"BT-Filtered ({bt_filter}) [Low Confidence Fallback] | {f_reasons}"
+                                f"Basic Type Filtered ({basic_type_filter}) [Low Confidence Fallback] | {f_reasons}"
                             )
 
-                if not bt_used:
+                if not basic_type_used:
                     cands_unf = sku_candidates[i]["unfiltered"]
                     cands_str = sku_candidates[i]["stripped"]
                     dedup_unfiltered: list[dict[str, Any]] = []
@@ -882,17 +921,17 @@ class SKUMatcher:
                         else:
                             results.append(
                                 {
-                                    "Input Raw": raw_input,
-                                    "Matched Catalog Name": "",
-                                    "Final Score": 0.0,
-                                    "Status": "Low / Rejected",
-                                    "Logic Notes": "No candidates found",
-                                    "BasicType": "",
-                                    "GenericKeywords": "",
-                                    "Categories": "",
-                                    "Region": "",
-                                    "Input Entities": input_entities,
-                                    "Catalog Entities": {},
+                                    "sku_name": raw_input,
+                                    "matched_catalog_name": "",
+                                    "score": 0.0,
+                                    "status": "Low / Rejected",
+                                    "logic_notes": "No candidates found",
+                                    "basic_type": "",
+                                    "generic_keywords": "",
+                                    "category": "",
+                                    "region": "",
+                                    "extracted_brands": sorted(in_brands),
+                                    "extracted_flavors": sorted(in_flavors),
                                 }
                             )
                             continue
@@ -902,13 +941,14 @@ class SKUMatcher:
                             candidates_unfiltered,
                             gate_limit,
                             clean_input,
-                            input_entities,
+                            in_brands,
+                            in_flavors,
                             current_input_price,
                             input_w_data,
                             input_no_weights,
                             input_description,
                             input_category,
-                            bt_filter,
+                            basic_type_filter,
                         )
 
                         if best_match_row_fallback is not None and final_score_fallback > uf_score:
@@ -920,17 +960,17 @@ class SKUMatcher:
                             best_match_row = best_uf
                             final_score = uf_score
                             status = uf_status
-                            if bt_filter:
-                                reasons = f"BT-Fallback (BT: {bt_filter}, score: {uf_score:.4f}) | {uf_reasons}"
+                            if basic_type_filter:
+                                reasons = f"Basic Type Fallback (Basic Type: {basic_type_filter}, score: {uf_score:.4f}) | {uf_reasons}"
                             else:
                                 reasons = uf_reasons
 
             assert best_match_row is not None
-            match_gk = filter_matched_generic_keywords(
-                match_gk=str(best_match_row.get("Generic keywords", "")),
+            match_generic_keywords = filter_matched_generic_keywords(
+                match_generic_keywords=str(best_match_row.get("generic_keywords") or ""),
                 domain=self.domain,
                 clean_input=clean_input,
-                input_entities=input_entities,
+                input_flavors=in_flavors,
                 winner_row=best_match_row,
                 rules=self.rules,
                 flavor_categories=getattr(self, "flavor_categories", None),
@@ -942,17 +982,17 @@ class SKUMatcher:
 
             results.append(
                 {
-                    "Input Raw": raw_input,
-                    "Matched Catalog Name": best_match_row.get("Name", ""),
-                    "Final Score": round(float(final_score), 4),
-                    "Status": status,
-                    "Logic Notes": reasons,
-                    "BasicType": best_match_row.get("basictype", ""),
-                    "GenericKeywords": match_gk,
-                    "Categories": best_match_row.get("category", ""),
-                    "Region": best_match_row.get("region", ""),
-                    "Input Entities": input_entities,
-                    "Catalog Entities": best_match_row.get("entities"),
+                    "sku_name": raw_input,
+                    "matched_catalog_name": best_match_row.get("name") or "",
+                    "score": round(float(final_score), 4),
+                    "status": status,
+                    "logic_notes": reasons,
+                    "basic_type": best_match_row.get("basic_type") or "",
+                    "generic_keywords": match_generic_keywords,
+                    "category": best_match_row.get("category") or "",
+                    "region": best_match_row.get("region") or "",
+                    "extracted_brands": sorted(in_brands),
+                    "extracted_flavors": sorted(in_flavors),
                 }
             )
 

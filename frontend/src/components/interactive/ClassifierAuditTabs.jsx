@@ -31,7 +31,7 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
   const [keywordSearch, setKeywordSearch] = useState('');
 
   const filteredKeywords = useMemo(() => {
-    const list = auditTrace?.stage3_gk_classification?.considered_keywords || [];
+    const list = auditTrace?.stage3_generic_keywords_classification?.considered_keywords || [];
     if (!keywordSearch.trim()) return list;
     const q = keywordSearch.toLowerCase().trim();
     return list.filter(
@@ -179,15 +179,15 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
         <Grid size={{ xs: 12, md: 6 }}>
           <Card variant="outlined">
             <CardHeader
-              title="Basic Type (BT) Candidates"
+              title="Basic Type Candidates"
               titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
             />
             <CardContent>
               <ConfidenceBar
-                label={`Chosen: ${auditTrace.stage2_bt_classification?.predicted_bt || '(None)'}`}
-                value={auditTrace.stage2_bt_classification?.confidence || 0}
-                status={auditTrace.stage2_bt_classification?.status}
-                source={auditTrace.stage2_bt_classification?.source}
+                label={`Chosen: ${auditTrace.stage2_basic_type_classification?.predicted_basic_type || '(None)'}`}
+                value={auditTrace.stage2_basic_type_classification?.confidence || 0}
+                status={auditTrace.stage2_basic_type_classification?.status}
+                source={auditTrace.stage2_basic_type_classification?.source}
                 colorize={false}
               />
               <Divider sx={{ my: 2 }} />
@@ -195,10 +195,10 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
                 Candidate Basic Types:
               </Typography>
               <Stack spacing={1}>
-                {(auditTrace.stage2_bt_classification?.top_candidates || []).map((cand, idx) => (
+                {(auditTrace.stage2_basic_type_classification?.top_candidates || []).map((cand, idx) => (
                   <Box key={idx} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
-                      <Typography variant="body2">{cand.bt}</Typography>
+                      <Typography variant="body2">{cand.basic_type}</Typography>
                       <Typography variant="body2">{Math.round(cand.score * 100)}%</Typography>
                     </Box>
                     <LinearProgress

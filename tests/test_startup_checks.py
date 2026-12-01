@@ -65,9 +65,9 @@ def test_check_qdrant_detects_same_dim_model_mismatch_and_empty_collection(tmp_p
 def test_check_arcface_detects_embedding_model_mismatch(tmp_path: Path):
     arc_dir = tmp_path / "arcface"
     arc_dir.mkdir()
-    (arc_dir / "food_bt_arcface_int8.onnx").write_bytes(b"fake-onnx")
-    (arc_dir / "food_bt_arcface_meta.joblib").write_bytes(b"fake-meta")
-    (arc_dir / "food_bt_arcface_labels.json").write_text(
+    (arc_dir / "food_basic_type_arcface_int8.onnx").write_bytes(b"fake-onnx")
+    (arc_dir / "food_basic_type_arcface_meta.joblib").write_bytes(b"fake-meta")
+    (arc_dir / "food_basic_type_arcface_labels.json").write_text(
         json.dumps(
             {
                 "classes": ["Pizza", "Burger"],
@@ -82,13 +82,13 @@ def test_check_arcface_detects_embedding_model_mismatch(tmp_path: Path):
         patch.object(startup_checks.config, "get_arcface_dir", return_value=arc_dir),
         patch.object(
             startup_checks.config,
-            "get_bt_arcface_onnx_path",
-            return_value=arc_dir / "food_bt_arcface_int8.onnx",
+            "get_basic_type_arcface_onnx_path",
+            return_value=arc_dir / "food_basic_type_arcface_int8.onnx",
         ),
         patch.object(
             startup_checks.config,
-            "get_bt_arcface_labels_path",
-            return_value=arc_dir / "food_bt_arcface_labels.json",
+            "get_basic_type_arcface_labels_path",
+            return_value=arc_dir / "food_basic_type_arcface_labels.json",
         ),
         patch.object(startup_checks.config, "EMBEDDING_DIM", 1024),
         patch.object(startup_checks.config, "EMBEDDING_MODEL", "BAAI/bge-m3"),
@@ -100,7 +100,7 @@ def test_check_arcface_detects_embedding_model_mismatch(tmp_path: Path):
 
 def test_check_logreg_detects_embedding_model_mismatch(tmp_path: Path):
     joblib.dump(
-        {"embedding_model": "jinaai/jina-embeddings-v5-text-small", "bt_clf": "dummy"},
+        {"embedding_model": "jinaai/jina-embeddings-v5-text-small", "basic_type_clf": "dummy"},
         tmp_path / "market_classifier_model.pkl",
     )
     with (
@@ -123,8 +123,8 @@ def test_check_redis_fails_when_unreachable():
 def test_classifier_load_arcface_model_fails_on_embedding_model_mismatch(tmp_path: Path):
     from engine.pipelines.classification_pipeline import TaxonomyClassifier
 
-    onnx_path = tmp_path / "food_bt_arcface_int8.onnx"
-    labels_path = tmp_path / "food_bt_arcface_labels.json"
+    onnx_path = tmp_path / "food_basic_type_arcface_int8.onnx"
+    labels_path = tmp_path / "food_basic_type_arcface_labels.json"
     onnx_path.write_bytes(b"fake")
     labels_path.write_text(
         json.dumps(
@@ -142,11 +142,11 @@ def test_classifier_load_arcface_model_fails_on_embedding_model_mismatch(tmp_pat
 
     with (
         patch(
-            "engine.core.config.get_bt_arcface_onnx_path",
+            "engine.core.config.get_basic_type_arcface_onnx_path",
             return_value=onnx_path,
         ),
         patch(
-            "engine.core.config.get_bt_arcface_labels_path",
+            "engine.core.config.get_basic_type_arcface_labels_path",
             return_value=labels_path,
         ),
         patch("engine.core.config.EMBEDDING_MODEL", "BAAI/bge-m3"),
@@ -166,13 +166,15 @@ def test_check_domain_synced_reports_unsynced_qdrant_and_tags(tmp_path: Path):
         json.dumps({"food": "BAAI/bge-m3"}), encoding="utf-8"
     )
     (tmp_path / "food_classifier_dicts.json").write_text(
-        json.dumps({"gk": ["Seafood"], "bt": ["Burger"], "region": ["Asian"]}),
+        json.dumps(
+            {"generic_keywords": ["Seafood"], "basic_type": ["Burger"], "region": ["Asian"]}
+        ),
         encoding="utf-8",
     )
-    pd.DataFrame([{"Name": "Fish Burger"}, {"Name": "Chicken Rice"}]).to_feather(
+    pd.DataFrame([{"name": "Fish Burger"}, {"name": "Chicken Rice"}]).to_feather(
         tmp_path / "food_catalog_mmap.feather"
     )
-    pd.DataFrame([{"Flavor Name": "Fish"}]).to_feather(tmp_path / "food_brands_mmap.feather")
+    pd.DataFrame([{"name": "Fish"}]).to_feather(tmp_path / "food_brands_mmap.feather")
     joblib.dump(
         {"embedding_model": "BAAI/bge-m3", "classes": ["Burger"]},
         tmp_path / "food_warm_centroids.pkl",
@@ -180,8 +182,12 @@ def test_check_domain_synced_reports_unsynced_qdrant_and_tags(tmp_path: Path):
     joblib.dump(
         pd.DataFrame(
             [
-                {"clean_text": "fish burger", "entities": {}, "clean_no_weights": "fish burger"},
-                {"clean_text": "chicken rice", "entities": {}, "clean_no_weights": "chicken rice"},
+                {"clean_text": "fish burger", "flavor": "fish", "clean_no_weights": "fish burger"},
+                {
+                    "clean_text": "chicken rice",
+                    "flavor": "chicken",
+                    "clean_no_weights": "chicken rice",
+                },
             ]
         ),
         tmp_path / "food_catalog_metadata.pkl",
@@ -205,4 +211,4 @@ def test_check_domain_synced_reports_unsynced_qdrant_and_tags(tmp_path: Path):
         errs = startup_checks.check_domain_synced("food")
 
     assert any("food_catalog" in e and "expected at least 2" in e for e in errs)
-    assert any("Qdrant 'bt' tags are not synced" in e for e in errs)
+    assert any("Qdrant 'basic_type' tags are not synced" in e for e in errs)

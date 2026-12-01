@@ -7,6 +7,8 @@ from sqlalchemy import text
 from backend.core.database import get_engine
 from backend.models.audit_model import api_requests
 
+_EXCLUDE_UPLOAD_REQUESTS_CLAUSE = "(path != '/upload' AND path NOT LIKE '/upload/%')"
+
 
 def insert_api_request(row: dict[str, Any]) -> None:
     """Inserts a single audit record into `api_requests`."""
@@ -24,7 +26,7 @@ def fetch_api_requests(
     page_size: int = 50,
 ) -> list[dict[str, Any]]:
     """Fetches paginated `api_requests` summary rows matching optional filters."""
-    clauses: list[str] = []
+    clauses: list[str] = [_EXCLUDE_UPLOAD_REQUESTS_CLAUSE]
     params: dict[str, Any] = {}
 
     if path:
@@ -59,12 +61,12 @@ def fetch_api_request_by_id(request_id: str) -> dict[str, Any] | None:
         row = (
             conn.execute(
                 text(
-                    """
+                    f"""
                     SELECT id, method, path, status_code, duration_ms, ip_address,
                            headers_json, query_params_json, payload_json_redacted,
                            response_json, created_at
                     FROM api_requests
-                    WHERE id = :id
+                    WHERE id = :id AND {_EXCLUDE_UPLOAD_REQUESTS_CLAUSE}
                     """
                 ),
                 {"id": request_id},
@@ -81,7 +83,9 @@ def count_api_requests_last_24h() -> int:
         return int(
             conn.execute(
                 text(
-                    "SELECT COUNT(*) FROM api_requests WHERE created_at >= now() - interval '24 hours'"
+                    f"SELECT COUNT(*) FROM api_requests "
+                    f"WHERE created_at >= now() - interval '24 hours' "
+                    f"AND {_EXCLUDE_UPLOAD_REQUESTS_CLAUSE}"
                 )
             ).scalar()
             or 0

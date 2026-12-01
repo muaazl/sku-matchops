@@ -2,7 +2,7 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Button, Table, TableCell, TablePagination, TableRow } from '@mui/material';
 import { Label } from '@mui/icons-material';
-import { formatGk } from '../../utils/formatters';
+import { formatGenericKeywords } from '../../utils/formatters';
 import { EmptyState } from '../common/EmptyState';
 import {
   StyledHeaderCell,
@@ -74,9 +74,9 @@ export function ProcessedSkusTable({
             skus.map((row) => (
               <StyledTableRow key={row.id} hover onClick={() => onSelectSku(row)} sx={{ cursor: 'pointer' }}>
                 <TableCell>{row.sku_name}</TableCell>
-                {domain === 'market' && <TableCell>{row.categories || row.region}</TableCell>}
-                <TableCell>{formatGk(row.generic_keywords || row.gk_json || row.gk)}</TableCell>
-                <TableCell>{row.basic_type || row.bt}</TableCell>
+                {domain === 'market' && <TableCell>{row.category}</TableCell>}
+                <TableCell>{formatGenericKeywords(row.generic_keywords)}</TableCell>
+                <TableCell>{row.basic_type}</TableCell>
                 {domain === 'food' && <TableCell>{row.region}</TableCell>}
               </StyledTableRow>
             ))

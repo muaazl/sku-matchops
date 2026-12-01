@@ -65,8 +65,8 @@ class EngineInferenceServicer(pb2_grpc.EngineInferenceServiceServicer):
                     score=float(item.get("score") or 0.0),
                     status=str(item.get("status") or ""),
                     logic_notes=str(item.get("logic_notes") or ""),
-                    suggested_bt=str(item.get("suggested_bt") or ""),
-                    suggested_gk=str(item.get("suggested_gk") or ""),
+                    suggested_basic_type=str(item.get("suggested_basic_type") or ""),
+                    suggested_generic_keywords=str(item.get("suggested_generic_keywords") or ""),
                     suggested_region=str(item.get("suggested_region") or ""),
                     rules_applied=str(item.get("rules_applied") or ""),
                 )
@@ -92,15 +92,15 @@ class EngineInferenceServicer(pb2_grpc.EngineInferenceServiceServicer):
                 res = process_request(skus=skus, task="classifier", domain=request.domain)
             items = [
                 pb2.ClassifyResultItem(
-                    suggested_bt=str(item.get("suggested_bt") or ""),
-                    bt_confidence=float(item.get("bt_confidence") or 0.0),
-                    bt_status=str(item.get("bt_status") or ""),
-                    bt_source=str(item.get("bt_source") or ""),
-                    model=str(item.get("model") or "logreg"),
-                    bt_model=str(item.get("bt_model") or "logreg"),
-                    suggested_gk=str(item.get("suggested_gk") or ""),
-                    gk_confidence=float(item.get("gk_confidence") or 0.0),
-                    gk_status=str(item.get("gk_status") or ""),
+                    suggested_basic_type=str(item.get("suggested_basic_type") or ""),
+                    basic_type_confidence=float(item.get("basic_type_confidence") or 0.0),
+                    basic_type_status=str(item.get("basic_type_status") or ""),
+                    basic_type_source=str(item.get("basic_type_source") or ""),
+                    suggested_generic_keywords=str(item.get("suggested_generic_keywords") or ""),
+                    generic_keywords_confidence=float(
+                        item.get("generic_keywords_confidence") or 0.0
+                    ),
+                    generic_keywords_status=str(item.get("generic_keywords_status") or ""),
                     suggested_region=str(item.get("suggested_region") or ""),
                     region_confidence=float(item.get("region_confidence") or 0.0),
                     region_status=str(item.get("region_status") or ""),
@@ -147,24 +147,24 @@ class EngineInferenceServicer(pb2_grpc.EngineInferenceServiceServicer):
             res = suggest_tags_from_template(
                 sku_name=request.sku_name,
                 domain=request.domain,
-                current_bt=request.current_bt,
-                exclude_bt=request.exclude_bt,
-                exclude_gk=request.exclude_gk,
+                current_basic_type=request.current_basic_type,
+                exclude_basic_type=request.exclude_basic_type,
+                exclude_generic_keywords=request.exclude_generic_keywords,
             )
-            raw_gk = res.get("suggested_gk")
-            gk_str = (
-                ", ".join(str(g) for g in raw_gk if g)
-                if isinstance(raw_gk, (list, tuple))
-                else str(raw_gk or "")
+            raw_generic_keywords = res.get("suggested_generic_keywords")
+            generic_keywords_str = (
+                ", ".join(str(g) for g in raw_generic_keywords if g)
+                if isinstance(raw_generic_keywords, (list, tuple))
+                else str(raw_generic_keywords or "")
             )
             return pb2.SuggestResponse(
                 status="success",
                 sku_name=str(res.get("sku_name") or request.sku_name),
-                suggested_bt=str(res.get("suggested_bt") or ""),
-                suggested_gk=gk_str,
+                suggested_basic_type=str(res.get("suggested_basic_type") or ""),
+                suggested_generic_keywords=generic_keywords_str,
                 suggested_region=str(res.get("suggested_region") or ""),
-                template_used=str(res.get("template_used") or res.get("base_sku") or ""),
-                is_match=bool(res.get("matched", res.get("is_match", False))),
+                template_used=str(res.get("base_sku") or ""),
+                is_match=bool(res.get("matched", False)),
             )
         except Exception as e:
             abort_rpc_error(context, logger, "SuggestTags", e)
@@ -309,8 +309,8 @@ class EngineInferenceServicer(pb2_grpc.EngineInferenceServiceServicer):
                 res = rerun_rules_for_sku(
                     sku_name=request.sku_name,
                     domain=request.domain,
-                    bt=request.bt,
-                    gk_csv=request.gk,
+                    basic_type=request.basic_type,
+                    generic_keywords_csv=request.generic_keywords,
                     region=request.region,
                     category=request.category,
                     price=request.price,

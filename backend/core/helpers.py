@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import re
+import unicodedata
 from typing import Any
 
 import pandas as pd
@@ -74,7 +75,7 @@ def format_catalog_field(col: str, val: Any) -> str:
     """Normalizes a single catalog cell value for deterministic hashing and diffing."""
     if pd.isna(val) or val is None:
         return ""
-    if col == "Price":
+    if col == "price":
         parsed = clean_price(val)
         return f"{parsed:.2f}" if parsed is not None else ""
     if isinstance(val, (int, float)):
@@ -83,32 +84,49 @@ def format_catalog_field(col: str, val: Any) -> str:
 
 
 def calculate_row_hash(row: Any, domain: str = DOMAIN_MARKET) -> str:
-    """Generates a stable SHA-256 hash for a single catalog row."""
+    """Generates a stable SHA-256 hash for a single canonical catalog row."""
     row_dict = row if isinstance(row, dict) else row.to_dict()
 
-    cols = ["Name", "basictype", "Generic keywords", "Price", "Description"]
+    cols = ["name", "basic_type", "generic_keywords", "price", "description", "seller_category"]
     if domain == DOMAIN_FOOD:
-        cols.extend(["region", "Flavor"])
+        cols.extend(["region", "flavor"])
     else:
-        cols.extend(["category", "Brand"])
+        cols.extend(["category", "brand"])
 
     cleaned = {c: format_catalog_field(c, row_dict.get(c, "")) for c in cols}
     row_str = json.dumps(cleaned, sort_keys=True) + CACHE_SALT
     return hashlib.sha256(row_str.encode("utf-8")).hexdigest()
 
 
-def build_occurrence_uids(df: pd.DataFrame, name_col: str = "Name") -> tuple[list[str], list[str]]:
-    """Builds vectorized per-name occurrence UIDs ('{raw_name}#occ_{n}') aligned to df rows."""
+def slugify_uid_base(raw_name: Any) -> str:
+    """Converts a raw SKU name into a clean lowercase underscore slug, preserving Unicode scripts."""
+    normalized = unicodedata.normalize("NFKC", str(raw_name or "")).strip().lower()
+    out: list[str] = []
+    for ch in normalized:
+        code = ord(ch)
+        if 0x00C0 <= code <= 0x024F or 0x1E00 <= code <= 0x1EFF:
+            for decomp in unicodedata.normalize("NFKD", ch):
+                if unicodedata.category(decomp) != "Mn":
+                    out.append(decomp)
+        elif unicodedata.category(ch)[0] in ("P", "S", "Z", "C"):
+            out.append("_")
+        else:
+            out.append(ch)
+    slug = re.sub(r"_+", "_", "".join(out)).strip("_")
+    return slug or "item"
+
+
+def build_occurrence_uids(df: pd.DataFrame, name_col: str = "name") -> tuple[list[str], list[str]]:
+    """Builds vectorized slugified occurrence UIDs ('{slug}#occ_{n}') aligned to df rows."""
     if len(df) == 0:
         return [], []
     if name_col in df.columns:
-        # Use .map(str) rather than .astype(str) so NaN becomes "nan" consistently without groupby drops.
-        raw_names = df[name_col].astype(object).map(str).str.strip().str.lower()
+        slugs = df[name_col].astype(object).map(slugify_uid_base)
     else:
-        raw_names = pd.Series([""] * len(df), index=df.index)
-    occ = raw_names.groupby(raw_names).cumcount() + 1
-    uids = (raw_names + "#occ_" + occ.astype(str)).tolist()
-    return raw_names.tolist(), uids
+        slugs = pd.Series(["item"] * len(df), index=df.index)
+    occ = slugs.groupby(slugs).cumcount() + 1
+    uids = (slugs + "#occ_" + occ.astype(str)).tolist()
+    return slugs.tolist(), uids
 
 
 def normalize_unit_value(value: float, unit_str: str) -> tuple[float, str, str] | None:
@@ -224,29 +242,29 @@ def strip_weight_tokens(text: str) -> str:
 
 
 def compute_weighted_confidence(
-    bt_conf: float | None = None,
-    gk_conf: float | None = None,
+    basic_type_conf: float | None = None,
+    generic_keywords_conf: float | None = None,
     region_conf: float | None = None,
-    has_bt: bool = True,
-    has_gk: bool = True,
+    has_basic_type: bool = True,
+    has_generic_keywords: bool = True,
     has_region: bool = True,
-    w_bt: float = 0.5,
-    w_gk: float = 0.3,
+    w_basic_type: float = 0.5,
+    w_generic_keywords: float = 0.3,
     w_reg: float = 0.2,
 ) -> float:
     """Computes dynamically normalized weighted confidence across available tags."""
     weights = []
     confs = []
-    if has_bt and bt_conf is not None:
+    if has_basic_type and basic_type_conf is not None:
         try:
-            confs.append(float(bt_conf))
-            weights.append(w_bt)
+            confs.append(float(basic_type_conf))
+            weights.append(w_basic_type)
         except (ValueError, TypeError):
             pass
-    if has_gk and gk_conf is not None:
+    if has_generic_keywords and generic_keywords_conf is not None:
         try:
-            confs.append(float(gk_conf))
-            weights.append(w_gk)
+            confs.append(float(generic_keywords_conf))
+            weights.append(w_generic_keywords)
         except (ValueError, TypeError):
             pass
     if has_region and region_conf is not None:

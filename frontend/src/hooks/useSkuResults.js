@@ -11,15 +11,15 @@ export function useSkuResults({
   page,
   rowsPerPage,
   skuSearch,
-  skuBtFilter,
-  skuGkFilter,
+  skuBasicTypeFilter,
+  skuGenericKeywordsFilter,
   skuSourceFilter,
 }) {
   const { enqueueSnackbar } = useSnackbar();
 
   const debouncedSkuSearch = useDebounce(skuSearch, 300);
-  const debouncedSkuBtFilter = useDebounce(skuBtFilter, 300);
-  const debouncedSkuGkFilter = useDebounce(skuGkFilter, 300);
+  const debouncedSkuBasicTypeFilter = useDebounce(skuBasicTypeFilter, 300);
+  const debouncedSkuGenericKeywordsFilter = useDebounce(skuGenericKeywordsFilter, 300);
 
   const query = useQuery({
     queryKey: [
@@ -28,8 +28,8 @@ export function useSkuResults({
       page,
       rowsPerPage,
       debouncedSkuSearch,
-      debouncedSkuBtFilter,
-      debouncedSkuGkFilter,
+      debouncedSkuBasicTypeFilter,
+      debouncedSkuGenericKeywordsFilter,
       skuSourceFilter,
     ],
     queryFn: () =>
@@ -38,8 +38,12 @@ export function useSkuResults({
         page: page + 1,
         limit: rowsPerPage,
         ...(debouncedSkuSearch.trim() ? { sku_name: debouncedSkuSearch.trim() } : {}),
-        ...(debouncedSkuBtFilter.trim() ? { bt: debouncedSkuBtFilter.trim() } : {}),
-        ...(debouncedSkuGkFilter.trim() ? { gk: debouncedSkuGkFilter.trim() } : {}),
+        ...(debouncedSkuBasicTypeFilter.trim()
+          ? { basic_type: debouncedSkuBasicTypeFilter.trim() }
+          : {}),
+        ...(debouncedSkuGenericKeywordsFilter.trim()
+          ? { generic_keywords: debouncedSkuGenericKeywordsFilter.trim() }
+          : {}),
         ...(skuSourceFilter !== 'all' ? { match_source: skuSourceFilter } : {}),
       }),
     enabled: !!selectedJob,
@@ -52,8 +56,12 @@ export function useSkuResults({
         batch_id: selectedJob?.batch_id || selectedJob?.id,
         limit: 0,
         ...(debouncedSkuSearch.trim() ? { sku_name: debouncedSkuSearch.trim() } : {}),
-        ...(debouncedSkuBtFilter.trim() ? { bt: debouncedSkuBtFilter.trim() } : {}),
-        ...(debouncedSkuGkFilter.trim() ? { gk: debouncedSkuGkFilter.trim() } : {}),
+        ...(debouncedSkuBasicTypeFilter.trim()
+          ? { basic_type: debouncedSkuBasicTypeFilter.trim() }
+          : {}),
+        ...(debouncedSkuGenericKeywordsFilter.trim()
+          ? { generic_keywords: debouncedSkuGenericKeywordsFilter.trim() }
+          : {}),
         ...(skuSourceFilter !== 'all' ? { match_source: skuSourceFilter } : {}),
       });
 

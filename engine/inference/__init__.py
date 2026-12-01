@@ -1,6 +1,11 @@
 """ONNX Runtime and PyTorch model inference wrappers."""
 
-from engine.inference.arcface_model import ArcFaceHead, ArcFaceOnnxModel, BTArcFaceNet, FocalLoss
+from engine.inference.arcface_model import (
+    ArcFaceHead,
+    ArcFaceOnnxModel,
+    BasicTypeArcFaceNet,
+    FocalLoss,
+)
 from engine.inference.centroid_model import CentroidPrototypeModel, compute_temperature_centroids
 from engine.inference.embedding_model import EmbeddingModel
 from engine.inference.gliner_model import GlinerModel
@@ -10,7 +15,7 @@ from engine.inference.reranker_model import RerankerModel
 __all__ = [
     "ArcFaceHead",
     "ArcFaceOnnxModel",
-    "BTArcFaceNet",
+    "BasicTypeArcFaceNet",
     "CentroidPrototypeModel",
     "EmbeddingModel",
     "FocalLoss",

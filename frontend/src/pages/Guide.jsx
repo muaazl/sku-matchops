@@ -89,10 +89,10 @@ export default function Guide() {
                     <TableCell sx={{ fontWeight: 500 }}>{row.sku}</TableCell>
                     <TableCell>
                       <Typography variant="body2" color="text.secondary">
-                        {row.gk}
+                        {row.genericKeywords}
                       </Typography>
                     </TableCell>
-                    <TableCell>{row.bt}</TableCell>
+                    <TableCell>{row.basicType}</TableCell>
                     <TableCell>
                       <Chip size="small" label={row.region} variant="outlined" />
                     </TableCell>

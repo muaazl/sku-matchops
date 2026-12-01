@@ -15,8 +15,8 @@ class RunSingleRequest(BaseModel):
 class RerunRulesRequest(BaseModel):
     sku_name: str
     domain: str
-    bt: str
-    gk: str
+    basic_type: str
+    generic_keywords: str
     region: str | None = ""
     category: str | None = ""
     price: float | None = 0.0
@@ -29,6 +29,6 @@ class RerunRulesRequest(BaseModel):
 class SuggestRequest(BaseModel):
     sku_name: str
     domain: str
-    current_bt: str | None = ""
-    exclude_bt: str | None = ""
-    exclude_gk: str | None = ""
+    current_basic_type: str | None = ""
+    exclude_basic_type: str | None = ""
+    exclude_generic_keywords: str | None = ""

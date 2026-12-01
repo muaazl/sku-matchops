@@ -54,24 +54,24 @@ const CONFIG = {
 
   // Output column names for Classifier
   CLASSIFIER_OUT_COLS: {
-    suggested_bt:      "Predicted Basic Type",
-    bt_confidence:     "BT Confidence",
-    bt_status:         "BT Status",
-    suggested_gk:      "Predicted Generic Keywords",
-    gk_confidence:     "GK Confidence",
-    gk_status:         "GK Status",
-    suggested_region:  "Predicted Region/Category",
-    region_confidence: "Region/Cat Confidence",
-    region_status:     "Region/Cat Status",
-    rules_applied:     "Rules Applied",
+    suggested_basic_type:        "Predicted Basic Type",
+    basic_type_confidence:       "BT Confidence",
+    basic_type_status:           "BT Status",
+    suggested_generic_keywords:  "Predicted Generic Keywords",
+    generic_keywords_confidence: "GK Confidence",
+    generic_keywords_status:     "GK Status",
+    suggested_region:            "Predicted Region/Category",
+    region_confidence:           "Region/Cat Confidence",
+    region_status:               "Region/Cat Status",
+    rules_applied:               "Rules Applied",
   },
 
   // Output column names for Pipeline (Matcher + Classifier combined)
   PIPELINE_OUT_COLS: {
-    suggested_gk:      "Predicted Generic Keywords",
-    suggested_bt:      "Predicted Basic Type",
-    suggested_region:  "Predicted Region/Category",
-    pipeline_source:   "Source",
+    suggested_generic_keywords: "Predicted Generic Keywords",
+    suggested_basic_type:       "Predicted Basic Type",
+    suggested_region:           "Predicted Region/Category",
+    pipeline_source:            "Source",
   },
 };
 
@@ -575,51 +575,51 @@ function _writeResults(data, dataRange, results, task, nameIdx, outIdxMap) {
       backgrounds[i][outIdxMap.rules_applied]= hl;
 
     } else if (task === "classifier") {
-      data[i][outIdxMap.suggested_bt]      = res.suggested_bt || "";
-      data[i][outIdxMap.bt_confidence]     = res.bt_confidence ?? "";
-      data[i][outIdxMap.bt_status]         = res.bt_status || "";
-      data[i][outIdxMap.suggested_gk]      = res.suggested_gk || "";
-      data[i][outIdxMap.gk_confidence]     = res.gk_confidence ?? "";
-      data[i][outIdxMap.gk_status]         = res.gk_status || "";
-      data[i][outIdxMap.suggested_region]  = res.suggested_region || "";
-      data[i][outIdxMap.region_confidence] = res.region_confidence ?? "";
-      data[i][outIdxMap.region_status]     = res.region_status || "";
-      data[i][outIdxMap.rules_applied]     = res.rules_applied || "";
+      data[i][outIdxMap.suggested_basic_type]        = res.suggested_basic_type || "";
+      data[i][outIdxMap.basic_type_confidence]       = res.basic_type_confidence ?? "";
+      data[i][outIdxMap.basic_type_status]           = res.basic_type_status || "";
+      data[i][outIdxMap.suggested_generic_keywords]  = res.suggested_generic_keywords || "";
+      data[i][outIdxMap.generic_keywords_confidence] = res.generic_keywords_confidence ?? "";
+      data[i][outIdxMap.generic_keywords_status]     = res.generic_keywords_status || "";
+      data[i][outIdxMap.suggested_region]            = res.suggested_region || "";
+      data[i][outIdxMap.region_confidence]           = res.region_confidence ?? "";
+      data[i][outIdxMap.region_status]               = res.region_status || "";
+      data[i][outIdxMap.rules_applied]               = res.rules_applied || "";
 
-      const isBtLow = !res.bt_status || String(res.bt_status).toLowerCase().includes("low");
-      const isGkLow = !res.gk_status || String(res.gk_status).toLowerCase().includes("low");
+      const isBasicTypeLow = !res.basic_type_status || String(res.basic_type_status).toLowerCase().includes("low");
+      const isGenericKeywordsLow = !res.generic_keywords_status || String(res.generic_keywords_status).toLowerCase().includes("low");
       const isRegionLow = !res.region_status || String(res.region_status).toLowerCase().includes("low");
 
-      const btHl = isBtLow ? "#FFF2CC" : null;
-      const gkHl = isGkLow ? "#FFF2CC" : null;
+      const basicTypeHl = isBasicTypeLow ? "#FFF2CC" : null;
+      const genericKeywordsHl = isGenericKeywordsLow ? "#FFF2CC" : null;
       const regionHl = isRegionLow ? "#FFF2CC" : null;
-      const rulesHl = (isBtLow || isGkLow || isRegionLow) ? "#FFF2CC" : null;
+      const rulesHl = (isBasicTypeLow || isGenericKeywordsLow || isRegionLow) ? "#FFF2CC" : null;
 
-      backgrounds[i][outIdxMap.suggested_bt]  = btHl;
-      backgrounds[i][outIdxMap.bt_confidence] = btHl;
-      backgrounds[i][outIdxMap.bt_status]     = btHl;
+      backgrounds[i][outIdxMap.suggested_basic_type]        = basicTypeHl;
+      backgrounds[i][outIdxMap.basic_type_confidence]       = basicTypeHl;
+      backgrounds[i][outIdxMap.basic_type_status]           = basicTypeHl;
 
-      backgrounds[i][outIdxMap.suggested_gk]  = gkHl;
-      backgrounds[i][outIdxMap.gk_confidence] = gkHl;
-      backgrounds[i][outIdxMap.gk_status]     = gkHl;
+      backgrounds[i][outIdxMap.suggested_generic_keywords]  = genericKeywordsHl;
+      backgrounds[i][outIdxMap.generic_keywords_confidence] = genericKeywordsHl;
+      backgrounds[i][outIdxMap.generic_keywords_status]     = genericKeywordsHl;
 
-      backgrounds[i][outIdxMap.suggested_region]  = regionHl;
-      backgrounds[i][outIdxMap.region_confidence] = regionHl;
-      backgrounds[i][outIdxMap.region_status]     = regionHl;
+      backgrounds[i][outIdxMap.suggested_region]            = regionHl;
+      backgrounds[i][outIdxMap.region_confidence]           = regionHl;
+      backgrounds[i][outIdxMap.region_status]               = regionHl;
 
-      backgrounds[i][outIdxMap.rules_applied]     = rulesHl;
+      backgrounds[i][outIdxMap.rules_applied]               = rulesHl;
 
     } else if (task === "pipeline") {
-      data[i][outIdxMap.suggested_gk]      = res.suggested_gk || "";
-      data[i][outIdxMap.suggested_bt]      = res.suggested_bt || "";
-      data[i][outIdxMap.suggested_region]  = res.suggested_region || "";
-      data[i][outIdxMap.pipeline_source]   = res.pipeline_source || "";
+      data[i][outIdxMap.suggested_generic_keywords] = res.suggested_generic_keywords || "";
+      data[i][outIdxMap.suggested_basic_type]       = res.suggested_basic_type || "";
+      data[i][outIdxMap.suggested_region]           = res.suggested_region || "";
+      data[i][outIdxMap.pipeline_source]            = res.pipeline_source || "";
 
       // Highlight escalated rows yellow; high-conf rows are uncoloured
       const hl = res.escalated ? "#FFF2CC" : null;
-      backgrounds[i][outIdxMap.suggested_gk]      = hl;
-      backgrounds[i][outIdxMap.suggested_bt]      = hl;
-      backgrounds[i][outIdxMap.suggested_region]  = hl;
+      backgrounds[i][outIdxMap.suggested_generic_keywords] = hl;
+      backgrounds[i][outIdxMap.suggested_basic_type]       = hl;
+      backgrounds[i][outIdxMap.suggested_region]           = hl;
       if (res.escalated) {
         backgrounds[i][outIdxMap.pipeline_source] = "#D0E8FF"; // light blue = classifier was invoked
       } else {

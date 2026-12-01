@@ -10,7 +10,13 @@ import polars as pl
 import pyarrow.feather as feather
 
 from backend.core import config
-from backend.core.constants import FOOD_CATALOG_SHEET, MARKET_CATALOG_SHEET, get_third_tag_col
+from backend.core.constants import (
+    CATALOG_COL_MAP_FOOD,
+    CATALOG_COL_MAP_MARKET,
+    FOOD_CATALOG_SHEET,
+    MARKET_CATALOG_SHEET,
+    get_third_tag_col,
+)
 from backend.core.exceptions import ResourceNotFoundError, ServiceValidationError
 from backend.core.helpers import (
     build_occurrence_uids,
@@ -41,9 +47,9 @@ def get_catalog_and_brands(domain: str) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 
 def get_classifier_dicts(domain: str) -> dict[str, Any]:
-    """Loads classifier dictionaries (GK, BT, category/region tags) from PostgreSQL."""
+    """Loads classifier dictionaries (generic keywords, basic type, category/region tags) from PostgreSQL."""
     third_tag_key = get_third_tag_col(domain)
-    dicts: dict[str, list[str]] = {"gk": [], "bt": [], third_tag_key: []}
+    dicts: dict[str, list[str]] = {"generic_keywords": [], "basic_type": [], third_tag_key: []}
     rows = catalog_repository.fetch_classifier_dictionary_rows(domain)
     if not rows:
         raise RuntimeError(f"No classifier dictionaries found in PostgreSQL for domain '{domain}'.")
@@ -52,16 +58,25 @@ def get_classifier_dicts(domain: str) -> dict[str, Any]:
     return dicts
 
 
-def get_bt_gk_cache(domain: str) -> dict[str, Any]:
-    """Loads the BT-GK mapping dictionary from PostgreSQL."""
+def get_basic_type_generic_keywords_cache(domain: str) -> dict[str, Any]:
+    """Loads the Basic Type - Generic Keywords mapping dictionary from PostgreSQL."""
     try:
-        rows = catalog_repository.fetch_bt_gk_map_rows(domain)
+        rows = catalog_repository.fetch_basic_type_generic_keywords_map_rows(domain)
         if rows:
-            bt_gk_map = {bt: [k.strip() for k in gks.split(",") if k.strip()] for bt, gks in rows}
-            return {"bt_gk_map": bt_gk_map, "umbrella": {}, "third_tag_map": {}}
+            basic_type_generic_keywords_map = {
+                basic_type: [k.strip() for k in generic_keywords.split(",") if k.strip()]
+                for basic_type, generic_keywords in rows
+            }
+            return {
+                "basic_type_generic_keywords_map": basic_type_generic_keywords_map,
+                "umbrella": {},
+                "third_tag_map": {},
+            }
     except Exception as db_err:
-        logger.warning(f"Failed to load BT-GK map from the database for domain {domain}: {db_err}")
-    return {"bt_gk_map": {}, "umbrella": {}, "third_tag_map": {}}
+        logger.warning(
+            f"Failed to load Basic Type - Generic Keywords map from the database for domain {domain}: {db_err}"
+        )
+    return {"basic_type_generic_keywords_map": {}, "umbrella": {}, "third_tag_map": {}}
 
 
 def clean_record_nans(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -77,11 +92,11 @@ def fetch_catalog_summary_stats(domain: str) -> dict[str, Any]:
     return {
         "domain": domain,
         "catalog": counts["catalog"],
-        "gk": dict_counts.get("gk", 0),
-        "bt": dict_counts.get("bt", 0),
+        "generic_keywords": dict_counts.get("generic_keywords", 0),
+        "basic_type": dict_counts.get("basic_type", 0),
         "category": dict_counts.get("region" if domain == "food" else "category", 0),
         "brands": counts["brands"],
-        "bt_gk_map": counts["bt_gk_map"],
+        "basic_type_generic_keywords_map": counts["basic_type_generic_keywords_map"],
     }
 
 
@@ -98,14 +113,21 @@ def search_catalog(
     max_price: float | None = None,
     region: str | None = None,
     category: str | None = None,
-    gk_contains: str | None = None,
+    generic_keywords_contains: str | None = None,
     brand: str | None = None,
-    basictype: str | None = None,
+    basic_type: str | None = None,
 ) -> dict[str, Any]:
     """Searches catalog items or taxonomy dictionaries backed by pg_trgm + ILIKE."""
     validate_domain(domain)
     normalized_ds = dataset.lower().strip()
-    valid_datasets = ("catalog", "gk", "bt", "category", "brands", "bt_gk_map")
+    valid_datasets = (
+        "catalog",
+        "generic_keywords",
+        "basic_type",
+        "category",
+        "brands",
+        "basic_type_generic_keywords_map",
+    )
     if normalized_ds not in valid_datasets:
         raise ServiceValidationError(f"Invalid dataset. Must be one of {valid_datasets}")
 
@@ -125,27 +147,29 @@ def search_catalog(
             max_price=max_price,
             region=region,
             category=category,
-            gk_contains=gk_contains,
+            generic_keywords_contains=generic_keywords_contains,
             brand=brand,
-            basictype=basictype,
+            basic_type=basic_type,
         )
         results = [
             {
                 "id": str(r[0]),
-                "name": r[1],
-                "brand": r[2],
-                "flavor": r[3],
-                "basictype": r[4],
-                "generic_keywords": r[5],
-                "price": r[6],
-                "category": r[7],
-                "region": r[8],
-                "description": r[9],
+                "db_uid": r[1],
+                "name": r[2],
+                "brand": r[3],
+                "flavor": r[4],
+                "basic_type": r[5],
+                "generic_keywords": r[6],
+                "price": r[7],
+                "category": r[8],
+                "region": r[9],
+                "description": r[10],
+                "seller_category": r[11],
                 "count": 1,
             }
             for r in rows
         ]
-    elif normalized_ds in ("gk", "bt", "category"):
+    elif normalized_ds in ("generic_keywords", "basic_type", "category"):
         tag_type = "region" if (domain == "food" and normalized_ds == "category") else normalized_ds
         total, rows = catalog_repository.search_classifier_tags(
             domain=domain,
@@ -182,7 +206,7 @@ def search_catalog(
                 item["is_seafood"] = bool(r[6])
             results.append(item)
     else:
-        total, rows = catalog_repository.search_bt_gk_mappings(
+        total, rows = catalog_repository.search_basic_type_generic_keywords_mappings(
             domain=domain,
             raw_q=raw_q,
             offset=offset,
@@ -193,9 +217,9 @@ def search_catalog(
         results = [
             {
                 "id": f"map_{r[0]}",
-                "bt": r[1],
-                "gks": r[2],
-                "gk_count": r[3],
+                "basic_type": r[1],
+                "generic_keywords": r[2],
+                "generic_keywords_count": r[3],
                 "count": r[4],
             }
             for r in rows
@@ -218,8 +242,6 @@ def export_catalog_feather(domain: str) -> bytes:
     except RuntimeError as e:
         raise ResourceNotFoundError(str(e)) from e
     cat_feather = cat_df.copy()
-    if "entities" in cat_feather.columns:
-        cat_feather = cat_feather.drop(columns=["entities"])
     if "weight_val" in cat_feather.columns:
         cat_feather["weight_val"] = cat_feather["weight_val"].astype(str)
     buf = io.BytesIO()
@@ -257,20 +279,11 @@ def check_changes_for_domain(domain: str, limit: int = 50) -> dict[str, Any]:
 
     try:
         cached_df = catalog_repository.fetch_catalog_items_for_diff(domain)
-        cached_df = cached_df.rename(
-            columns={
-                "generic_keywords": "Generic keywords",
-                "name": "Name",
-                "price": "Price",
-                "description": "Description",
-            }
-        )
-        if domain == "market":
-            cached_df = cached_df.rename(columns={"brand": "Brand"})
+        if "db_uid" in cached_df.columns and not cached_df["db_uid"].isna().any():
+            cached_uids = cached_df["db_uid"].astype(str).tolist()
+            cached_raw_names = cached_df["name"].astype(str).str.strip().str.lower().tolist()
         else:
-            cached_df = cached_df.rename(columns={"flavor": "Flavor"})
-
-        cached_raw_names, cached_uids = build_occurrence_uids(cached_df)
+            cached_raw_names, cached_uids = build_occurrence_uids(cached_df)
         if cached_uids:
             row_hash_col = (
                 cached_df["row_hash"]
@@ -291,27 +304,41 @@ def check_changes_for_domain(domain: str, limit: int = 50) -> dict[str, Any]:
         str(config.GOOGLE_SHEET_ID or ""), sheet_name, max_retries=1, timeout=15
     )
 
-    from backend.core.constants import CATALOG_COL_MAP_FOOD, CATALOG_COL_MAP_MARKET
-
     catalog_pl = pl.read_csv(csv_text.encode("utf-8"), ignore_errors=True)
     catalog_pl = catalog_pl.select([c for c in catalog_pl.columns if not c.startswith("Unnamed")])
     col_map = CATALOG_COL_MAP_FOOD if domain == "food" else CATALOG_COL_MAP_MARKET
-    catalog_pl = catalog_pl.rename({k: v for k, v in col_map.items() if k in catalog_pl.columns})
+    catalog_pl = catalog_pl.rename(
+        {
+            k: v
+            for k, v in col_map.items()
+            if k in catalog_pl.columns and v not in catalog_pl.columns
+        }
+    )
+    drop_cols = [c for c in ("Merchant", "merchant") if c in catalog_pl.columns]
+    if drop_cols:
+        catalog_pl = catalog_pl.drop(drop_cols)
     new_df = catalog_pl.to_pandas()
 
-    if "Name" in new_df.columns:
+    if "name" in new_df.columns:
         new_df = new_df[
-            (new_df["Name"].astype(str).str.strip() != "")
-            & (new_df["Name"].notna())
-            & (new_df["Name"].astype(str).str.lower() != "nan")
-            & (new_df["Name"].astype(str).str.lower() != "none")
+            (new_df["name"].astype(str).str.strip() != "")
+            & (new_df["name"].notna())
+            & (new_df["name"].astype(str).str.lower() != "nan")
+            & (new_df["name"].astype(str).str.lower() != "none")
         ]
 
-    compare_cols = ["Name", "basictype", "Generic keywords", "Description", "Price"]
+    compare_cols = [
+        "name",
+        "basic_type",
+        "generic_keywords",
+        "description",
+        "price",
+        "seller_category",
+    ]
     if domain == "food":
-        compare_cols.extend(["region", "Flavor"])
+        compare_cols.extend(["region", "flavor"])
     else:
-        compare_cols.extend(["category", "Brand"])
+        compare_cols.extend(["category", "brand"])
 
     new_rows: list[dict[str, Any]] = []
     changed_rows: list[dict[str, Any]] = []
@@ -331,15 +358,15 @@ def check_changes_for_domain(domain: str, limit: int = 50) -> dict[str, Any]:
                 new_rows.append(
                     {
                         "index": idx,
-                        "name": cleaned["Name"],
+                        "name": cleaned["name"],
                         "details": {c: cleaned[c] for c in compare_cols if cleaned[c]},
                     }
                 )
         elif old_hashes[uid] != row_hash:
             old_row = None
             if not cached_df.empty:
-                if idx < len(cached_df) and str(cached_df.iloc[idx].get("Name", "")) == str(
-                    row.get("Name", "")
+                if idx < len(cached_df) and str(cached_df.iloc[idx].get("name", "")) == str(
+                    row.get("name", "")
                 ):
                     old_row = cached_df.iloc[idx]
                 else:
@@ -357,7 +384,7 @@ def check_changes_for_domain(domain: str, limit: int = 50) -> dict[str, Any]:
             if diffs:
                 total_changed_count += 1
                 if len(changed_rows) < limit:
-                    changed_rows.append({"index": idx, "name": cleaned["Name"], "diffs": diffs})
+                    changed_rows.append({"index": idx, "name": cleaned["name"], "diffs": diffs})
 
     return {
         "new_count": total_new_count,
@@ -394,7 +421,7 @@ def execute_background_cache_build() -> None:
                 catalog_sync_service.sync_classifier_dictionaries_to_database(
                     config.GOOGLE_SHEET_ID, domain=domain
                 )
-                catalog_sync_service.sync_bt_gk_map_to_database(
+                catalog_sync_service.sync_basic_type_generic_keywords_map_to_database(
                     config.GOOGLE_SHEET_ID, domain=domain, cat_df=cat_df
                 )
                 catalog_sync_service.compute_and_store_dictionary_counts(domain, cat_df=cat_df)

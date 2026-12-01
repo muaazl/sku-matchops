@@ -27,10 +27,10 @@ from engine.pipelines.rules_loader_pipeline import (
     start_invalidation_listener,
 )
 from engine.preprocessing.taxonomy_preprocessor import (
-    augment_bt_gk_map,
-    build_bt_third_tag_map,
+    augment_basic_type_generic_keywords_map,
+    build_basic_type_third_tag_map,
     build_taxonomy_descriptions,
-    build_umbrella_gk_map,
+    build_umbrella_generic_keywords_map,
 )
 from engine.vector_store.vector_store import VectorStore
 
@@ -123,7 +123,14 @@ def _get_shared_models():
                             "Loading shared GLiNER NER Model for cross-domain entity extraction..."
                         )
                         empty_df = pd.DataFrame(
-                            columns=["Flavor Name", "Brand Name", "Aliases", "Is_Weak"]
+                            columns=[
+                                "name",
+                                "aliases",
+                                "is_weak",
+                                "is_meat",
+                                "is_vegetable",
+                                "is_seafood",
+                            ]
                         )
                         _ner_engine = GlinerModel(empty_df)
 
@@ -263,23 +270,31 @@ def _train_classifier(domain: str, force_reset: bool) -> TaxonomyClassifier:
             config.GOOGLE_SHEET_ID, domain=domain, force_fetch=False
         )
 
-        def _build_bt_gk(df):
-            bt_map = augment_bt_gk_map(df, {}, dicts.get("gk", []))
-            umbrella = build_umbrella_gk_map(df)
-            third_tag_map = build_bt_third_tag_map(df, domain)
-            return bt_map, umbrella, third_tag_map
+        def _build_basic_type_generic_keywords(df):
+            basic_type_map = augment_basic_type_generic_keywords_map(
+                df, {}, dicts.get("generic_keywords", [])
+            )
+            umbrella = build_umbrella_generic_keywords_map(df)
+            third_tag_map = build_basic_type_third_tag_map(df, domain)
+            return basic_type_map, umbrella, third_tag_map
 
-        bt_gk_cache = cache_manager.get_or_build_bt_gk_cache(cat_df, domain, _build_bt_gk)
-        bt_gk_map = bt_gk_cache["bt_gk_map"]
-        umbrella = bt_gk_cache["umbrella"]
-        third_tag_map = bt_gk_cache.get("third_tag_map", {})
+        basic_type_generic_keywords_cache = cache_manager.get_or_build_basic_type_generic_keywords_cache(
+            cat_df, domain, _build_basic_type_generic_keywords
+        )
+        basic_type_generic_keywords_map = basic_type_generic_keywords_cache[
+            "basic_type_generic_keywords_map"
+        ]
+        umbrella = basic_type_generic_keywords_cache["umbrella"]
+        third_tag_map = basic_type_generic_keywords_cache.get("third_tag_map", {})
 
-        descriptions = build_taxonomy_descriptions(domain, dicts, bt_gk_map, third_tag_map)
-        descriptions["bt_to_gk_umbrella"] = umbrella
+        descriptions = build_taxonomy_descriptions(
+            domain, dicts, basic_type_generic_keywords_map, third_tag_map
+        )
+        descriptions["basic_type_to_generic_keywords_umbrella"] = umbrella
 
         for tag_key, dict_type in (
-            ("gk", "gk"),
-            ("bt", "bt"),
+            ("generic_keywords", "generic_keywords"),
+            ("basic_type", "basic_type"),
             (
                 "region" if domain == config.DOMAIN_FOOD else "category",
                 "region" if domain == config.DOMAIN_FOOD else "category",
@@ -371,7 +386,9 @@ def _get_or_create_domain_ner(
             )
         except Exception as e:
             logger.warning(f"Could not load catalog for domain '{domain}' NER: {e}")
-            brands_df = pd.DataFrame(columns=["Flavor Name", "Brand Name", "Aliases", "Is_Weak"])
+            brands_df = pd.DataFrame(
+                columns=["name", "aliases", "is_weak", "is_meat", "is_vegetable", "is_seafood"]
+            )
 
     domain_ner = GlinerModel(brands_df, domain=domain, shared_model=shared_model)
     with _loader_lock:

@@ -5,7 +5,32 @@ import { Memory } from '@mui/icons-material';
 import { ConfidenceBar } from '../common/ConfidenceBar';
 import RulesAppliedList from '../common/RulesAppliedList';
 
+function resolveTagMetrics(item, tagConfidence, tagStatus) {
+  const isMatcherSourced =
+    item.pipeline_source === 'Matcher' || (!item.pipeline_source && Boolean(item.matched_catalog_name));
+  const numTagConf = typeof tagConfidence === 'number' ? tagConfidence : Number(tagConfidence);
+  const hasPositiveTagConf =
+    tagConfidence !== null &&
+    tagConfidence !== undefined &&
+    tagConfidence !== '' &&
+    Number.isFinite(numTagConf) &&
+    numTagConf > 0;
+  const hasScore = item.score !== null && item.score !== undefined;
+  return {
+    value: hasPositiveTagConf ? tagConfidence : isMatcherSourced && hasScore ? item.score : tagConfidence,
+    status: tagStatus || (isMatcherSourced ? item.status : tagStatus),
+  };
+}
+
 export function InteractiveResultCard({ item, resolvedDomain, auditLoading, onAudit }) {
+  const basicType = resolveTagMetrics(item, item.basic_type_confidence, item.basic_type_status);
+  const genericKeywords = resolveTagMetrics(
+    item,
+    item.generic_keywords_confidence,
+    item.generic_keywords_status
+  );
+  const region = resolveTagMetrics(item, item.region_confidence, item.region_status);
+
   return (
     <Card>
       <CardHeader
@@ -43,26 +68,26 @@ export function InteractiveResultCard({ item, resolvedDomain, auditLoading, onAu
             <Divider sx={{ my: 2 }} />
           </>
         )}
-        {item.suggested_bt && (
+        {item.suggested_basic_type && (
           <ConfidenceBar
-            label={`Basic Type · ${item.suggested_bt}`}
-            value={item.bt_confidence}
-            status={item.bt_status}
-            source={item.bt_source}
+            label={`Basic Type · ${item.suggested_basic_type}`}
+            value={basicType.value}
+            status={basicType.status}
+            source={item.basic_type_source}
           />
         )}
-        {item.suggested_gk && (
+        {item.suggested_generic_keywords && (
           <ConfidenceBar
-            label={`Generic Keywords · ${item.suggested_gk}`}
-            value={item.gk_confidence}
-            status={item.gk_status}
+            label={`Generic Keywords · ${item.suggested_generic_keywords}`}
+            value={genericKeywords.value}
+            status={genericKeywords.status}
           />
         )}
         {item.suggested_region && (
           <ConfidenceBar
             label={`${resolvedDomain === 'food' ? 'Region' : 'Categories'} · ${item.suggested_region}`}
-            value={item.region_confidence}
-            status={item.region_status}
+            value={region.value}
+            status={region.status}
             source={item.region_source}
           />
         )}

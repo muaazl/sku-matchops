@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from backend.core.database import get_engine
 from backend.services.catalog_service import (
-    get_bt_gk_cache,
+    get_basic_type_generic_keywords_cache,
     get_catalog_and_brands,
     get_classifier_dicts,
 )
@@ -19,7 +19,9 @@ from engine.core import config
 from engine.pipelines.ingestion_pipeline import DataIngestion
 from engine.pipelines.rules_evaluation_pipeline import _load_flavor_data, clear_flavor_cache
 
-_CATALOG_TABLES = "catalog_items, brand_flavors, classifier_dictionaries, bt_gk_map"
+_CATALOG_TABLES = (
+    "catalog_items, brand_flavors, classifier_dictionaries, basic_type_generic_keywords_map"
+)
 
 
 @pytest.mark.usefixtures("pg")
@@ -46,8 +48,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
             # Seed minimal catalog and brand records for 'market' domain in PostgreSQL
             conn.execute(
                 text("""
-                INSERT INTO catalog_items (domain, name, brand, category, basictype, generic_keywords, price, clean_text, row_hash)
-                VALUES ('market', 'Anchor Butter 200g', 'Anchor', 'Dairy', 'Butter', 'Dairy, Butter', 850.0, 'anchor butter 200g', 'hash_market_1')
+                INSERT INTO catalog_items (domain, db_uid, name, brand, category, basic_type, generic_keywords, price, clean_text, seller_category, row_hash)
+                VALUES ('market', 'anchor_butter_200g#occ_1', 'Anchor Butter 200g', 'Anchor', 'Dairy', 'Butter', 'Dairy, Butter', 850.0, 'anchor butter 200g', 'DAIRY', 'hash_market_1')
                 """)
             )
             conn.execute(
@@ -59,8 +61,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
             # Seed minimal records for 'food' domain in PostgreSQL
             conn.execute(
                 text("""
-                INSERT INTO catalog_items (domain, name, flavor, region, basictype, generic_keywords, price, clean_text, row_hash)
-                VALUES ('food', 'Chicken Fried Rice', 'Chicken', 'Sri Lankan', 'Fried Rice', 'Rice, Fried Rice', 1200.0, 'chicken fried rice', 'hash_food_1')
+                INSERT INTO catalog_items (domain, db_uid, name, flavor, region, basic_type, generic_keywords, price, clean_text, seller_category, row_hash)
+                VALUES ('food', 'chicken_fried_rice#occ_1', 'Chicken Fried Rice', 'Chicken', 'Sri Lankan', 'Fried Rice', 'Rice, Fried Rice', 1200.0, 'chicken fried rice', 'RICE', 'hash_food_1')
                 """)
             )
             conn.execute(
@@ -72,12 +74,12 @@ class TestCacheFallbackIsolation(unittest.TestCase):
             conn.execute(
                 text("""
                 INSERT INTO classifier_dictionaries (domain, tag_type, tag, catalog_count)
-                VALUES ('market', 'bt', 'Butter', 1), ('market', 'gk', 'Dairy', 1)
+                VALUES ('market', 'basic_type', 'Butter', 1), ('market', 'generic_keywords', 'Dairy', 1)
                 """)
             )
             conn.execute(
                 text("""
-                INSERT INTO bt_gk_map (domain, basictype, generic_keywords, catalog_count, gk_count)
+                INSERT INTO basic_type_generic_keywords_map (domain, basic_type, generic_keywords, catalog_count, generic_keywords_count)
                 VALUES ('market', 'Butter', 'Dairy, Butter', 1, 2)
                 """)
             )
@@ -110,8 +112,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         )
         self.assertEqual(len(cat_df), 1)
         self.assertEqual(len(brands_df), 1)
-        self.assertEqual(cat_df.iloc[0]["Name"], "Anchor Butter 200g")
-        self.assertEqual(brands_df.iloc[0]["Brand Name"], "Anchor")
+        self.assertEqual(cat_df.iloc[0]["name"], "Anchor Butter 200g")
+        self.assertEqual(brands_df.iloc[0]["name"], "Anchor")
 
     @patch("requests.get")
     def test_engine_load_catalog_never_queries_database_when_feather_missing(self, mock_get):
@@ -136,8 +138,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         cat_feather = self.test_dir / "market_catalog_mmap.feather"
         brands_feather = self.test_dir / "market_brands_mmap.feather"
 
-        cat_sample = pd.DataFrame([{"Name": "Sample Item", "clean_text": "sample item"}])
-        brands_sample = pd.DataFrame([{"Brand Name": "Sample Brand"}])
+        cat_sample = pd.DataFrame([{"name": "Sample Item", "clean_text": "sample item"}])
+        brands_sample = pd.DataFrame([{"name": "Sample Brand"}])
         cat_sample.to_feather(cat_feather)
         brands_sample.to_feather(brands_feather)
 
@@ -148,8 +150,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         )
 
         self.assertFalse(mock_get.called)
-        self.assertEqual(cat_df.iloc[0]["Name"], "Sample Item")
-        self.assertEqual(brands_df.iloc[0]["Brand Name"], "Sample Brand")
+        self.assertEqual(cat_df.iloc[0]["name"], "Sample Item")
+        self.assertEqual(brands_df.iloc[0]["name"], "Sample Brand")
 
     @patch("requests.get")
     def test_force_fetch_calls_network(self, mock_get):
@@ -174,8 +176,8 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         )
 
         self.assertEqual(mock_get.call_count, 2)
-        self.assertEqual(cat_df.iloc[0]["Name"], "Anchor Butter 200g")
-        self.assertEqual(brands_df.iloc[0]["Brand Name"], "Anchor")
+        self.assertEqual(cat_df.iloc[0]["name"], "Anchor Butter 200g")
+        self.assertEqual(brands_df.iloc[0]["name"], "Anchor")
         self.assertTrue((self.test_dir / "market_catalog_mmap.feather").exists())
 
     @patch("requests.get")
@@ -186,9 +188,9 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         dicts = get_classifier_dicts(config.DOMAIN_MARKET)
 
         self.assertFalse(mock_get.called)
-        self.assertIn("bt", dicts)
-        self.assertIn("Butter", dicts["bt"])
-        self.assertIn("Dairy", dicts["gk"])
+        self.assertIn("basic_type", dicts)
+        self.assertIn("Butter", dicts["basic_type"])
+        self.assertIn("Dairy", dicts["generic_keywords"])
         self.assertEqual(os.listdir(self.test_dir), [], "Backend must not write to CACHE_DIR")
 
     @patch("requests.get")
@@ -200,11 +202,11 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         flavors_df = pd.DataFrame(
             [
                 {
-                    "Flavor Name": "Chicken",
-                    "Aliases": "chk,chick",
-                    "Is_Meat": True,
-                    "Is_Vegetable": False,
-                    "Is_Seafood": False,
+                    "name": "Chicken",
+                    "aliases": "chk,chick",
+                    "is_meat": True,
+                    "is_vegetable": False,
+                    "is_seafood": False,
                 }
             ]
         )
@@ -216,12 +218,12 @@ class TestCacheFallbackIsolation(unittest.TestCase):
         self.assertIn("flavors_dict", flavor_cache)
         self.assertIn("chicken", flavor_cache["meat_flavors"])
 
-    def test_get_bt_gk_cache_reconstructs_from_database(self):
-        """Backend get_bt_gk_cache reconstructs bt_gk_map from PostgreSQL when .pkl is absent."""
-        bt_gk_data = get_bt_gk_cache(config.DOMAIN_MARKET)
-        self.assertIn("bt_gk_map", bt_gk_data)
-        self.assertIn("Butter", bt_gk_data["bt_gk_map"])
-        self.assertIn("Dairy", bt_gk_data["bt_gk_map"]["Butter"])
+    def test_get_basic_type_generic_keywords_cache_reconstructs_from_database(self):
+        """Backend get_basic_type_generic_keywords_cache reconstructs basic_type_generic_keywords_map from PostgreSQL when .pkl is absent."""
+        map_data = get_basic_type_generic_keywords_cache(config.DOMAIN_MARKET)
+        self.assertIn("basic_type_generic_keywords_map", map_data)
+        self.assertIn("Butter", map_data["basic_type_generic_keywords_map"])
+        self.assertIn("Dairy", map_data["basic_type_generic_keywords_map"]["Butter"])
 
 
 if __name__ == "__main__":

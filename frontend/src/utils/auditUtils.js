@@ -11,17 +11,17 @@ function parseArrayField(value) {
 }
 
 export function extractAuditEntities(auditTrace) {
-  const nerEntities = auditTrace?.stage1_nlp?.ner_entities;
-  if (nerEntities) {
-    return Object.entries(nerEntities).flatMap(([key, val]) =>
-      Array.isArray(val) && val.length > 0
-        ? val.map((item, idx) => ({ id: `${key}-${idx}`, label: `${key}: ${item}` }))
-        : []
-    );
+  const stageBrands = parseArrayField(auditTrace?.stage1_nlp?.extracted_brands);
+  const stageFlavors = parseArrayField(auditTrace?.stage1_nlp?.extracted_flavors);
+  if (stageBrands.length > 0 || stageFlavors.length > 0) {
+    return [
+      ...stageBrands.map((item, idx) => ({ id: `brand-${idx}`, label: `brand: ${item}` })),
+      ...stageFlavors.map((item, idx) => ({ id: `flavor-${idx}`, label: `flavor: ${item}` })),
+    ];
   }
 
-  const flavors = parseArrayField(auditTrace?.final_output?.flavor_extraction);
-  const brands = parseArrayField(auditTrace?.final_output?.brand_extraction);
+  const flavors = parseArrayField(auditTrace?.final_output?.extracted_flavors);
+  const brands = parseArrayField(auditTrace?.final_output?.extracted_brands);
 
   return [
     ...flavors.map((item, idx) => ({ id: `flav-${idx}`, label: `flavor: ${item}` })),
@@ -35,13 +35,15 @@ export function transformAuditToVectorResults(auditData) {
     score: c.raw_cross_score,
     raw_cross_score: c.raw_cross_score,
     payload: {
-      Name: c.catalog_name,
-      Description: c.description || '',
-      SellerCategory: c.seller_category || c.region_category || '',
-      basictype: c.basic_type,
-      gk: c.generic_keywords,
-      region: c.region_category,
-      category: c.region_category,
+      name: c.catalog_name,
+      description: c.description || '',
+      seller_category: c.seller_category || '',
+      brand: c.brand || '',
+      flavor: c.flavor || '',
+      basic_type: c.basic_type,
+      generic_keywords: c.generic_keywords,
+      region: c.region,
+      category: c.category,
       raw_cross_score: c.raw_cross_score,
       final_cross_score: c.final_cross_score,
     },

@@ -21,9 +21,9 @@ export default function CatalogSearch() {
   const [priceMax, setPriceMax] = useState('');
   const [region, setRegion] = useState('');
   const [category, setCategory] = useState('');
-  const [gkContains, setGkContains] = useState('');
+  const [genericKeywordsContains, setGenericKeywordsContains] = useState('');
   const [brandFilter, setBrandFilter] = useState('');
-  const [btFilter, setBtFilter] = useState('');
+  const [basicTypeFilter, setBasicTypeFilter] = useState('');
 
   const [paginationModel, setPaginationModel] = useState({ page: 0, pageSize: 25 });
   const [sortModel, setSortModel] = useState([]);
@@ -36,11 +36,20 @@ export default function CatalogSearch() {
       priceMax,
       region,
       category,
-      gkContains,
+      genericKeywordsContains,
       brandFilter,
-      btFilter,
+      basicTypeFilter,
     }),
-    [query, priceMin, priceMax, region, category, gkContains, brandFilter, btFilter]
+    [
+      query,
+      priceMin,
+      priceMax,
+      region,
+      category,
+      genericKeywordsContains,
+      brandFilter,
+      basicTypeFilter,
+    ]
   );
 
   const {
@@ -82,9 +91,9 @@ export default function CatalogSearch() {
     setPriceMax('');
     setRegion('');
     setCategory('');
-    setGkContains('');
+    setGenericKeywordsContains('');
     setBrandFilter('');
-    setBtFilter('');
+    setBasicTypeFilter('');
     setPaginationModel((prev) => ({ ...prev, page: 0 }));
   };
 
@@ -94,7 +103,14 @@ export default function CatalogSearch() {
   };
 
   const hasActiveFilters = Boolean(
-    query || priceMin || priceMax || region || category || gkContains || brandFilter || btFilter
+    query ||
+      priceMin ||
+      priceMax ||
+      region ||
+      category ||
+      genericKeywordsContains ||
+      brandFilter ||
+      basicTypeFilter
   );
 
   return (
@@ -185,9 +201,9 @@ export default function CatalogSearch() {
               setCategory(val);
               setPaginationModel((prev) => ({ ...prev, page: 0 }));
             }}
-            gkContains={gkContains}
-            onGkContainsChange={(val) => {
-              setGkContains(val);
+            genericKeywordsContains={genericKeywordsContains}
+            onGenericKeywordsContainsChange={(val) => {
+              setGenericKeywordsContains(val);
               setPaginationModel((prev) => ({ ...prev, page: 0 }));
             }}
             brandFilter={brandFilter}
@@ -195,9 +211,9 @@ export default function CatalogSearch() {
               setBrandFilter(val);
               setPaginationModel((prev) => ({ ...prev, page: 0 }));
             }}
-            btFilter={btFilter}
-            onBtFilterChange={(val) => {
-              setBtFilter(val);
+            basicTypeFilter={basicTypeFilter}
+            onBasicTypeFilterChange={(val) => {
+              setBasicTypeFilter(val);
               setPaginationModel((prev) => ({ ...prev, page: 0 }));
             }}
             onClearAdvancedFilters={clearAdvancedFilters}

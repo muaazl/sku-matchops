@@ -33,7 +33,7 @@ class TestSecurityHardening(unittest.TestCase):
                     "negate": 0,
                 }
             ],
-            "actions": [{"action_type": "set_bt", "value": "Soft Drink"}],
+            "actions": [{"action_type": "set_basic_type", "value": "Soft Drink"}],
         }
         try:
             RuleModel(**valid_payload)

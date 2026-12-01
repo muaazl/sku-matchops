@@ -17,6 +17,7 @@ Capabilities:
 import argparse
 import csv
 import io
+import logging
 import os
 import queue
 import re
@@ -402,21 +403,34 @@ def run_single_job(
         return False
 
 
+def _configure_uploader_logging() -> None:
+    """Ensures Playwright upload logs emit directly to stdout in sync_sheets."""
+    uploader_logger = logging.getLogger("matchops.engine.uploader")
+    uploader_logger.setLevel(logging.INFO)
+    uploader_logger.propagate = False
+    if not uploader_logger.handlers:
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("%(asctime)s - [%(levelname)s] - %(message)s"))
+        uploader_logger.addHandler(handler)
+
+
 def run_upload_job(
     sheet_name: str,
     domain: str = "food",
     sheet_id: str = DEFAULT_SHEET_ID,
     catalog_sheet_id: str = DEFAULT_SHEET_ID,
     apps_script_url: str = DEFAULT_APPS_SCRIPT_URL,
-    backend_url: str = DEFAULT_BACKEND_URL,
-    api_key: str = DEFAULT_API_KEY,
     job_id: str | None = None,
     has_more_jobs: bool = False,
 ) -> bool:
     """Pulls full upload rows from Google Sheets and runs Playwright Chrome upload on the host."""
+    _configure_uploader_logging()
     outlet_id = (sheet_name or "").split("_", 1)[0].strip()
     print(f"\n{'=' * 65}", flush=True)
-    print(f"  SKU MatchOps — Uploading Tab: '{sheet_name}' (Outlet: {outlet_id})", flush=True)
+    print(
+        f"  SKU MatchOps — Uploading Tab: '{sheet_name}' (Outlet: {outlet_id}, Domain: {domain.upper()})",
+        flush=True,
+    )
     print(f"{'=' * 65}", flush=True)
 
     if not outlet_id.isdigit():
@@ -433,7 +447,7 @@ def run_upload_job(
     if job_id:
         update_queue_status(apps_script_url, catalog_sheet_id, job_id, "UPLOADING")
 
-    print(f"[1/3] Reading upload rows from tab '{sheet_name}'...", flush=True)
+    print(f"[1/2] Reading upload rows from tab '{sheet_name}'...", flush=True)
     try:
         skus = fetch_upload_skus(sheet_id, sheet_name, apps_script_url)
     except Exception as read_err:
@@ -450,89 +464,23 @@ def run_upload_job(
 
     print(f"      Loaded {len(skus)} SKUs for Outlet {outlet_id}.", flush=True)
 
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-    base_api = backend_url.rstrip("/")
-    backend_job_id = ""
-    if check_backend_health(backend_url):
-        try:
-            reg_resp = _session.post(
-                f"{base_api}/upload",
-                json={
-                    "outlet_id_or_name": outlet_id,
-                    "sheet_name": sheet_name,
-                    "skus": skus,
-                    "domain": domain.lower(),
-                    "host_managed": True,
-                },
-                headers=headers,
-                timeout=15,
-            )
-            if reg_resp.ok:
-                backend_job_id = str(reg_resp.json().get("job_id", ""))
-                print(
-                    f"[2/3] Registered upload job in MatchOps Backend (Job ID: {backend_job_id}).",
-                    flush=True,
-                )
-        except Exception as reg_err:
-            print(f"      [WARN] Could not register upload job in Backend: {reg_err}", flush=True)
-
-    cancelled = False
-    last_cancel_poll = 0.0
-    last_pct = 0.0
-
-    def _patch_backend(payload: dict[str, Any]) -> dict[str, Any]:
-        if not backend_job_id:
-            return {}
-        try:
-            r = _session.patch(
-                f"{base_api}/upload/{backend_job_id}",
-                json=payload,
-                headers=headers,
-                timeout=5,
-            )
-            if r.ok:
-                return r.json()
-        except Exception:
-            pass
-        return {}
-
     def progress_cb(stage: str, pct: float) -> None:
-        nonlocal cancelled, last_pct, last_cancel_poll
-        last_pct = float(pct)
-        last_cancel_poll = time.monotonic()
-        res = _patch_backend({"status": "running", "stage": stage, "progress_pct": last_pct})
-        if res.get("cancel_requested"):
-            cancelled = True
-
-    def is_cancelled_cb() -> bool:
-        nonlocal cancelled, last_cancel_poll
-        if cancelled or not backend_job_id:
-            return cancelled
-        now = time.monotonic()
-        if now - last_cancel_poll >= 2.0:
-            last_cancel_poll = now
-            res = _patch_backend(
-                {"status": "running", "stage": "uploading", "progress_pct": last_pct}
-            )
-            if res.get("cancel_requested"):
-                cancelled = True
-        return cancelled
+        print(f"      [PROGRESS] {stage}: {float(pct):.0f}%", flush=True)
 
     t0 = time.time()
-    print("[3/3] Running Chrome bulk-upload automation on port 9222...", flush=True)
+    print("[2/2] Running Chrome bulk-upload automation on port 9222...", flush=True)
     try:
         from engine.pipelines.upload_pipeline import process_upload
 
         process_upload(
             skus=skus,
             outlet_id=outlet_id,
-            job_id=backend_job_id or job_id or outlet_id,
+            job_id=job_id or outlet_id,
             progress_callback=progress_cb,
-            is_cancelled=is_cancelled_cb,
+            is_cancelled=lambda: False,
             has_more_jobs=has_more_jobs,
         )
     except Exception as up_err:
-        duration_min = round((time.time() - t0) / 60, 4)
         err_str = str(up_err)
         print(f"[ERROR] Upload failed for '{sheet_name}': {err_str}", flush=True)
         if "9222" in err_str:
@@ -540,13 +488,6 @@ def run_upload_job(
                 "        -> Please start Chrome via start_chrome.bat before running uploads.",
                 flush=True,
             )
-        _patch_backend(
-            {
-                "status": "failed",
-                "duration_minutes": duration_min,
-                "error_message": err_str[:500],
-            }
-        )
         if job_id:
             short_reason = "Chrome 9222 Offline" if "9222" in err_str else "Upload Error"
             update_queue_status(
@@ -555,24 +496,11 @@ def run_upload_job(
         return False
 
     duration_min = round((time.time() - t0) / 60, 4)
-    if cancelled:
-        print(f"[INFO] Upload cancelled for '{sheet_name}'.\n", flush=True)
-        _patch_backend(
-            {
-                "status": "cancelled",
-                "duration_minutes": duration_min,
-                "error_message": "Cancelled by user",
-            }
-        )
-        if job_id:
-            update_queue_status(apps_script_url, catalog_sheet_id, job_id, "CANCELLED")
-        return False
-
-    _patch_backend({"status": "completed", "duration_minutes": duration_min})
     if job_id:
         update_queue_status(apps_script_url, catalog_sheet_id, job_id, "DONE")
     print(
-        f"      Upload completed successfully for '{sheet_name}' ({len(skus)} SKUs)!\n", flush=True
+        f"      Upload completed successfully for '{sheet_name}' ({len(skus)} SKUs in {duration_min:.2f}m)!\n",
+        flush=True,
     )
     return True
 
@@ -611,8 +539,6 @@ def watch_queue(
                     sheet_id=u_job["target_spreadsheet_id"],
                     catalog_sheet_id=sheet_id,
                     apps_script_url=apps_script_url,
-                    backend_url=backend_url,
-                    api_key=api_key,
                     job_id=u_job["job_id"],
                     has_more_jobs=not upload_q.empty(),
                 )

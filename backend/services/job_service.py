@@ -435,9 +435,9 @@ def compute_dashboard_stats(
 
 
 def compute_tag_stats(domain: str | None = "all", timeframe: str | None = "30d") -> dict[str, Any]:
-    """Computes BasicType, Region/Category, and confidence-tier tag statistics."""
-    bt_rows = sku_repository.aggregate_top_basic_types(domain, timeframe, limit=10)
-    basic_type_distribution = [{"basicType": r[0], "count": r[1]} for r in bt_rows]
+    """Computes Basic Type, Region/Category, and confidence-tier tag statistics."""
+    basic_type_rows = sku_repository.aggregate_top_basic_types(domain, timeframe, limit=10)
+    basic_type_distribution = [{"basicType": r[0], "count": r[1]} for r in basic_type_rows]
 
     tag_rows = sku_repository.aggregate_top_region_or_category(domain, timeframe, limit=10)
     region_distribution = [{"tag": r[0], "count": r[1]} for r in tag_rows]

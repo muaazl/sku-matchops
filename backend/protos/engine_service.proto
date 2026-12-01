@@ -22,8 +22,8 @@ message MatchResultItem {
   double score = 2;
   string status = 3;
   string logic_notes = 4;
-  string suggested_bt = 5;
-  string suggested_gk = 6;
+  string suggested_basic_type = 5;
+  string suggested_generic_keywords = 6;
   string suggested_region = 7;
   string rules_applied = 8;
 }
@@ -45,21 +45,19 @@ message ClassifyRequest {
 }
 
 message ClassifyResultItem {
-  string suggested_bt = 1;
-  double bt_confidence = 2;
-  string bt_status = 3;
-  string bt_source = 4;
-  string model = 5;
-  string bt_model = 6;
-  string suggested_gk = 7;
-  double gk_confidence = 8;
-  string gk_status = 9;
-  string suggested_region = 10;
-  double region_confidence = 11;
-  string region_status = 12;
-  string region_source = 13;
-  string rules_applied = 14;
-  string logic_notes = 15;
+  string suggested_basic_type = 1;
+  double basic_type_confidence = 2;
+  string basic_type_status = 3;
+  string basic_type_source = 4;
+  string suggested_generic_keywords = 5;
+  double generic_keywords_confidence = 6;
+  string generic_keywords_status = 7;
+  string suggested_region = 8;
+  double region_confidence = 9;
+  string region_status = 10;
+  string region_source = 11;
+  string rules_applied = 12;
+  string logic_notes = 13;
 }
 
 message ClassifyResponse {
@@ -84,24 +82,22 @@ message PipelineResultItem {
   double score = 2;
   string status = 3;
   string logic_notes = 4;
-  string suggested_bt = 5;
-  double bt_confidence = 6;
-  string bt_status = 7;
-  string bt_source = 8;
-  string model = 9;
-  string bt_model = 10;
-  string suggested_gk = 11;
-  double gk_confidence = 12;
-  string gk_status = 13;
-  string suggested_region = 14;
-  double region_confidence = 15;
-  string region_status = 16;
-  string region_source = 17;
-  string rules_applied = 18;
-  string pipeline_source = 19;
-  repeated string extracted_flavors = 20;
-  repeated string extracted_brands = 21;
-  string sku_name = 22;
+  string suggested_basic_type = 5;
+  double basic_type_confidence = 6;
+  string basic_type_status = 7;
+  string basic_type_source = 8;
+  string suggested_generic_keywords = 9;
+  double generic_keywords_confidence = 10;
+  string generic_keywords_status = 11;
+  string suggested_region = 12;
+  double region_confidence = 13;
+  string region_status = 14;
+  string region_source = 15;
+  string rules_applied = 16;
+  string pipeline_source = 17;
+  repeated string extracted_flavors = 18;
+  repeated string extracted_brands = 19;
+  string sku_name = 20;
 }
 
 message SingleRunResponse {
@@ -118,16 +114,16 @@ message SingleRunResponse {
 message SuggestRequest {
   string sku_name = 1;
   string domain = 2;
-  string current_bt = 3;
-  string exclude_bt = 4;
-  string exclude_gk = 5;
+  string current_basic_type = 3;
+  string exclude_basic_type = 4;
+  string exclude_generic_keywords = 5;
 }
 
 message SuggestResponse {
   string status = 1;
   string sku_name = 2;
-  string suggested_bt = 3;
-  string suggested_gk = 4;
+  string suggested_basic_type = 3;
+  string suggested_generic_keywords = 4;
   string suggested_region = 5;
   string template_used = 6;
   bool is_match = 7;
@@ -248,8 +244,8 @@ message JsonPayloadResponse {
 message RerunRulesRequest {
   string sku_name = 1;
   string domain = 2;
-  string bt = 3;
-  string gk = 4;
+  string basic_type = 3;
+  string generic_keywords = 4;
   string region = 5;
   string category = 6;
   double price = 7;
@@ -260,8 +256,8 @@ message RerunRulesRequest {
 }
 
 message RerunRulesResponse {
-  string suggested_bt = 1;
-  string suggested_gk = 2;
+  string suggested_basic_type = 1;
+  string suggested_generic_keywords = 2;
   string suggested_region = 3;
   string rules_applied = 4;
 }

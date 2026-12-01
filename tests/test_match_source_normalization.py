@@ -22,7 +22,7 @@ def test_build_processed_sku_rows_classifier_task():
         domain="food",
         task="classifier",
         input_skus=[{"name": "Kotthu"}],
-        results=[{"bt_confidence": 0.88, "suggested_bt": "Kottu"}],
+        results=[{"basic_type_confidence": 0.88, "suggested_basic_type": "Kottu"}],
         rule_version="v1",
     )
     assert len(rows) == 1
@@ -35,7 +35,7 @@ def test_build_processed_sku_rows_pipeline_task_explicit():
         domain="food",
         task="pipeline",
         input_skus=[{"name": "Item A"}],
-        results=[{"pipeline_source": "Classifier", "bt_confidence": 0.75}],
+        results=[{"pipeline_source": "Classifier", "basic_type_confidence": 0.75}],
         rule_version="v1",
     )
     assert rows_clf[0]["match_source"] == "Classifier"
@@ -63,13 +63,13 @@ def test_build_processed_sku_rows_pipeline_task_inferred():
     )
     assert rows_inferred_m[0]["match_source"] == "Matcher"
 
-    # Inferred from BT classifier prediction
+    # Inferred from Basic Type classifier prediction
     rows_inferred_c = build_processed_sku_rows(
         job_id="test-job-6",
         domain="food",
         task="pipeline",
         input_skus=[{"name": "Item D"}],
-        results=[{"suggested_bt": "Noodles", "bt_confidence": 0.8}],
+        results=[{"suggested_basic_type": "Noodles", "basic_type_confidence": 0.8}],
         rule_version="v1",
     )
     assert rows_inferred_c[0]["match_source"] == "Classifier"
@@ -102,7 +102,7 @@ def test_jobs_dashboard_stats_normalizes_match_source(pg):
         conn.execute(
             text(
                 """
-                INSERT INTO processed_skus (id, batch_id, sku_index, sku_name, domain, match_source, matched_catalog_name, bt, bt_confidence, confidence)
+                INSERT INTO processed_skus (id, batch_id, sku_index, sku_name, domain, match_source, matched_catalog_name, basic_type, basic_type_confidence, confidence)
                 VALUES
                     ('ps_src_1', 'j_src_1', 0, 'SKU A', 'food', 'Catalogue', 'Cat A', '', 0.0, 0.90),
                     ('ps_src_2', 'j_src_1', 1, 'SKU B', 'food', 'unknown', '', 'Kotthu', 0.85, 0.85),
@@ -139,7 +139,7 @@ def test_history_match_source_filter_executes_real_sql(pg):
         conn.execute(
             text(
                 """
-                INSERT INTO processed_skus (id, batch_id, sku_index, sku_name, domain, match_source, matched_catalog_name, bt, bt_confidence, confidence)
+                INSERT INTO processed_skus (id, batch_id, sku_index, sku_name, domain, match_source, matched_catalog_name, basic_type, basic_type_confidence, confidence)
                 VALUES
                     ('ps_src_4', 'j_src_2', 0, 'Explicit Catalogue', 'food', 'Catalogue', 'Burger', '', 0.0, 0.95),
                     ('ps_src_5', 'j_src_2', 1, 'Inferred Classifier', 'food', 'unknown', '', 'Noodles', 0.80, 0.80),

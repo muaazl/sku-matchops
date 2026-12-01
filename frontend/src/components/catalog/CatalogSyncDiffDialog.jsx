@@ -134,7 +134,7 @@ export function CatalogSyncDiffDialog({ open, onClose, diffData, onConfirmSync }
                                   <ListItemText
                                     primary={row.name}
                                     primaryTypographyProps={{ variant: 'body2', sx: { fontWeight: 500 } }}
-                                    secondary={row.details.basictype ? `Basic Type: ${row.details.basictype}` : null}
+                                    secondary={row.details.basic_type ? `Basic Type: ${row.details.basic_type}` : null}
                                   />
                                 </ListItem>
                               ))}

@@ -1,4 +1,4 @@
-"""Scikit-learn LogisticRegression model wrapper for BT, Third-Tag, and GK predictions."""
+"""Scikit-learn LogisticRegression model wrapper for basic_type, third-tag, and generic_keywords predictions."""
 
 from __future__ import annotations
 
@@ -41,12 +41,12 @@ class LogregClassifierModel:
     def __init__(self) -> None:
         self.trained = False
         self.price_scaler = None
-        self.bt_enc = None
-        self.bt_clf = None
+        self.basic_type_enc = None
+        self.basic_type_clf = None
         self.third_tag_enc = None
         self.third_tag_clf = None
-        self.gk_enc = None
-        self.gk_clf = None
+        self.generic_keywords_enc = None
+        self.generic_keywords_clf = None
 
     def preprocess_prices(self, prices_list: list[float], is_training: bool = False) -> np.ndarray:
         """Log-scales prices and fits/applies `StandardScaler` with zero-price neutralization."""
@@ -95,52 +95,52 @@ class LogregClassifierModel:
 
     def apply_cached_state(self, cached: dict[str, Any]) -> None:
         """Restores encoder and classifier weights from a loaded cache dictionary."""
-        self.bt_enc = cached["bt_enc"]
-        self.bt_clf = cached["bt_clf"]
+        self.basic_type_enc = cached["basic_type_enc"]
+        self.basic_type_clf = cached["basic_type_clf"]
         self.third_tag_enc = cached["third_tag_enc"]
         self.third_tag_clf = cached["third_tag_clf"]
-        self.gk_enc = cached["gk_enc"]
-        self.gk_clf = cached["gk_clf"]
+        self.generic_keywords_enc = cached["generic_keywords_enc"]
+        self.generic_keywords_clf = cached["generic_keywords_clf"]
         self.price_scaler = cached.get("price_scaler")
         self.trained = True
 
     def fit_classifiers(
         self,
         X: np.ndarray,
-        y_bt: np.ndarray,
+        y_basic_type: np.ndarray,
         y_third_tag: np.ndarray,
-        y_gk: np.ndarray,
+        y_generic_keywords: np.ndarray,
         domain: str,
         target_col: str,
         old_models: dict[str, Any] | None = None,
     ) -> None:
-        """Fits BT, Third-Tag, and GK LogisticRegression / OneVsRestClassifier heads."""
+        """Fits basic_type, third-tag, and generic_keywords LogisticRegression / OneVsRestClassifier heads."""
         from sklearn.linear_model import LogisticRegression
         from sklearn.multiclass import OneVsRestClassifier
 
         old_models = old_models or {}
-        old_bt_clf = old_models.get("bt_clf")
-        old_bt_enc = old_models.get("bt_enc")
+        old_basic_type_clf = old_models.get("basic_type_clf")
+        old_basic_type_enc = old_models.get("basic_type_enc")
         old_third_clf = old_models.get("third_tag_clf")
         old_third_enc = old_models.get("third_tag_enc")
 
         logger.info(
-            "[TRAIN] [%s] Fitting BT LogisticRegression (%d classes)...",
+            "[TRAIN] [%s] Fitting basic_type LogisticRegression (%d classes)...",
             domain.upper(),
-            len(self.bt_enc.classes_),
+            len(self.basic_type_enc.classes_),
         )
-        can_warm_start_bt = (
-            old_bt_clf is not None
-            and old_bt_enc is not None
-            and hasattr(old_bt_clf, "coef_")
-            and list(old_bt_enc.classes_) == list(self.bt_enc.classes_)
+        can_warm_start_basic_type = (
+            old_basic_type_clf is not None
+            and old_basic_type_enc is not None
+            and hasattr(old_basic_type_clf, "coef_")
+            and list(old_basic_type_enc.classes_) == list(self.basic_type_enc.classes_)
         )
-        if can_warm_start_bt:
-            self.bt_clf = old_bt_clf
-            self.bt_clf.warm_start = True
-            self.bt_clf.fit(X, y_bt)
+        if can_warm_start_basic_type:
+            self.basic_type_clf = old_basic_type_clf
+            self.basic_type_clf.warm_start = True
+            self.basic_type_clf.fit(X, y_basic_type)
         else:
-            self.bt_clf = LogisticRegression(max_iter=1000, C=5.0).fit(X, y_bt)
+            self.basic_type_clf = LogisticRegression(max_iter=1000, C=5.0).fit(X, y_basic_type)
 
         logger.info(
             "[TRAIN] [%s] Fitting %s LogisticRegression (%d classes)...",
@@ -163,19 +163,23 @@ class LogregClassifierModel:
                 max_iter=1000, C=5.0, class_weight="balanced"
             ).fit(X, y_third_tag)
 
-        n_gk_tags = len(self.gk_enc.classes_)
+        n_generic_keywords_tags = len(self.generic_keywords_enc.classes_)
         logger.info(
-            "[TRAIN] [%s] Fitting GK OneVsRestClassifier (%d tags, n_jobs=%d)...",
+            "[TRAIN] [%s] Fitting generic_keywords OneVsRestClassifier (%d tags, n_jobs=%d)...",
             domain.upper(),
-            n_gk_tags,
+            n_generic_keywords_tags,
             config.MAX_CPU_CORES,
         )
         base_clf = LogisticRegression(max_iter=250, C=5.0, class_weight="balanced")
         with (
             joblib.parallel_backend("threading", n_jobs=config.MAX_CPU_CORES),
-            track_joblib_progress(n_gk_tags, desc=f"[TRAIN] {domain} GK OneVsRest"),
+            track_joblib_progress(
+                n_generic_keywords_tags, desc=f"[TRAIN] {domain} generic_keywords OneVsRest"
+            ),
         ):
-            self.gk_clf = OneVsRestClassifier(base_clf, n_jobs=config.MAX_CPU_CORES).fit(X, y_gk)
+            self.generic_keywords_clf = OneVsRestClassifier(
+                base_clf, n_jobs=config.MAX_CPU_CORES
+            ).fit(X, y_generic_keywords)
 
         self.trained = True
 
@@ -185,31 +189,31 @@ class LogregClassifierModel:
         joblib.dump(
             {
                 "embedding_model": embedding_model,
-                "bt_enc": self.bt_enc,
-                "bt_clf": self.bt_clf,
+                "basic_type_enc": self.basic_type_enc,
+                "basic_type_clf": self.basic_type_clf,
                 "third_tag_enc": self.third_tag_enc,
                 "third_tag_clf": self.third_tag_clf,
-                "gk_enc": self.gk_enc,
-                "gk_clf": self.gk_clf,
+                "generic_keywords_enc": self.generic_keywords_enc,
+                "generic_keywords_clf": self.generic_keywords_clf,
                 "price_scaler": self.price_scaler,
             },
             cache_file,
         )
 
-    def predict_bt_batch(
+    def predict_basic_type_batch(
         self, vecs: np.ndarray, prices: list[float]
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Returns `(best_indices, confidences)` from the fitted BT LogisticRegression model."""
+        """Returns `(best_indices, confidences)` from the fitted basic_type LogisticRegression model."""
         scaled_p = self.preprocess_prices(prices, is_training=False)
         vecs_with_price = np.hstack([vecs, scaled_p])
-        probas = self.bt_clf.predict_proba(vecs_with_price)
+        probas = self.basic_type_clf.predict_proba(vecs_with_price)
         return np.argmax(probas, axis=1), np.max(probas, axis=1)
 
-    def predict_gk_batch(self, vecs: np.ndarray, prices: list[float]) -> np.ndarray:
-        """Returns multi-label GK probabilities of shape `(N, num_gks)`."""
+    def predict_generic_keywords_batch(self, vecs: np.ndarray, prices: list[float]) -> np.ndarray:
+        """Returns multi-label generic_keywords probabilities of shape `(N, num_generic_keywords)`."""
         scaled_p = self.preprocess_prices(prices, is_training=False)
         vecs_with_price = np.hstack([vecs, scaled_p])
-        return self.gk_clf.predict_proba(vecs_with_price)
+        return self.generic_keywords_clf.predict_proba(vecs_with_price)
 
     def predict_third_tag_batch(
         self, vecs: np.ndarray, prices: list[float]

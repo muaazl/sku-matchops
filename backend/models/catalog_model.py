@@ -11,26 +11,28 @@ class CatalogItem(Base):
     __tablename__ = "catalog_items"
 
     id = Column("id", Integer, primary_key=True)
+    db_uid = Column("db_uid", Text)
     domain = Column("domain", Text, nullable=False)
     name = Column("name", Text, nullable=False)
-    brand = Column("brand", Text)
-    flavor = Column("flavor", Text)
-    basictype = Column("basictype", Text)
-    generic_keywords = Column("generic_keywords", Text)
+    description = Column("description", Text)
+    seller_category = Column("seller_category", Text)
     price = Column("price", Float)
+    basic_type = Column("basic_type", Text)
+    generic_keywords = Column("generic_keywords", Text)
     category = Column("category", Text)
     region = Column("region", Text)
-    description = Column("description", Text)
+    brand = Column("brand", Text)
+    flavor = Column("flavor", Text)
     clean_text = Column("clean_text", Text)
+    clean_no_weights = Column("clean_no_weights", Text)
     # JSON text: the (value, unit, type) weight tuple, or a bare number expanded on read
     weight_val = Column("weight_val", Text)
-    entities_json = Column("entities_json", Text)
     token_count = Column("token_count", Integer)
-    clean_no_weights = Column("clean_no_weights", Text)
     row_hash = Column("row_hash", Text, nullable=False)
 
     __table_args__ = (
         Index("idx_catalog_items_domain_hash", "domain", "row_hash"),
+        Index("idx_catalog_items_domain_uid", "domain", "db_uid"),
         Index(
             "catalog_search_trgm_idx",
             "name",
@@ -77,25 +79,25 @@ class ClassifierDictionary(Base):
     )
 
 
-class BtGkMap(Base):
-    """ORM definition for the `bt_gk_map` reference table."""
+class BasicTypeGenericKeywordsMap(Base):
+    """ORM definition for the `basic_type_generic_keywords_map` reference table."""
 
-    __tablename__ = "bt_gk_map"
+    __tablename__ = "basic_type_generic_keywords_map"
 
     id = Column("id", Integer, primary_key=True)
     domain = Column("domain", Text, nullable=False)
-    basictype = Column("basictype", Text, nullable=False)
+    basic_type = Column("basic_type", Text, nullable=False)
     generic_keywords = Column("generic_keywords", Text, nullable=False)
-    gk_count = Column("gk_count", Integer, server_default="0")
+    generic_keywords_count = Column("generic_keywords_count", Integer, server_default="0")
     catalog_count = Column("catalog_count", Integer, server_default="0")
 
     __table_args__ = (
-        Index("idx_bt_gk_map_domain", "domain", "basictype"),
-        Index("idx_bt_gk_map_count", "domain", "catalog_count"),
+        Index("idx_basic_type_generic_keywords_map_domain", "domain", "basic_type"),
+        Index("idx_basic_type_generic_keywords_map_count", "domain", "catalog_count"),
     )
 
 
 catalog_items = CatalogItem.__table__
 brand_flavors = BrandFlavor.__table__
 classifier_dictionaries = ClassifierDictionary.__table__
-bt_gk_map = BtGkMap.__table__
+basic_type_generic_keywords_map = BasicTypeGenericKeywordsMap.__table__

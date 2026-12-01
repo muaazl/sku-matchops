@@ -1,13 +1,18 @@
 export const TAG_EXAMPLES = [
-  { sku: 'Egg Roll', gk: 'Short Eats, Rolls, Egg Roll', bt: 'Rolls', region: 'Sri Lankan' },
-  { sku: 'Chicken Pizza', gk: 'Pizza, Chicken Pizza', bt: 'Pizza', region: 'Italian' },
-  { sku: 'French Fries', gk: 'Fast Food, Fries', bt: 'Fries', region: 'Western' },
-  { sku: 'Cappuccino', gk: 'Beverage, Coffee, Cappuccino', bt: 'Cappuccino', region: 'Sri Lankan' },
-  { sku: 'Chicken Fried Rice', gk: 'Fried Rice, Chicken Fried Rice', bt: 'Fried Rice', region: 'Sri Lankan Chinese' },
+  { sku: 'Egg Roll', genericKeywords: 'Short Eats, Rolls, Egg Roll', basicType: 'Rolls', region: 'Sri Lankan' },
+  { sku: 'Chicken Pizza', genericKeywords: 'Pizza, Chicken Pizza', basicType: 'Pizza', region: 'Italian' },
+  { sku: 'French Fries', genericKeywords: 'Fast Food, Fries', basicType: 'Fries', region: 'Western' },
+  { sku: 'Cappuccino', genericKeywords: 'Beverage, Coffee, Cappuccino', basicType: 'Cappuccino', region: 'Sri Lankan' },
+  {
+    sku: 'Chicken Fried Rice',
+    genericKeywords: 'Fried Rice, Chicken Fried Rice',
+    basicType: 'Fried Rice',
+    region: 'Sri Lankan Chinese',
+  },
   {
     sku: 'Sandwich Bread',
-    gk: 'Sandwich Bread, White Sandwich Bread, Bakery',
-    bt: 'Sandwich Bread',
+    genericKeywords: 'Sandwich Bread, White Sandwich Bread, Bakery',
+    basicType: 'Sandwich Bread',
     region: 'Sri Lankan',
   },
 ];

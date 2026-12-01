@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
 from engine.core import config
@@ -246,27 +247,52 @@ def format_matcher_rerank_text(
     return " | ".join(parts)
 
 
+def slugify_uid_base(raw_name: Any) -> str:
+    """Converts a raw SKU name into a clean lowercase underscore slug, preserving Unicode scripts."""
+    normalized = unicodedata.normalize("NFKC", str(raw_name or "")).strip().lower()
+    out: list[str] = []
+    for ch in normalized:
+        code = ord(ch)
+        if 0x00C0 <= code <= 0x024F or 0x1E00 <= code <= 0x1EFF:
+            for decomp in unicodedata.normalize("NFKD", ch):
+                if unicodedata.category(decomp) != "Mn":
+                    out.append(decomp)
+        elif unicodedata.category(ch)[0] in ("P", "S", "Z", "C"):
+            out.append("_")
+        else:
+            out.append(ch)
+    slug = re.sub(r"_+", "_", "".join(out)).strip("_")
+    return slug or "item"
+
+
+def parse_tag_set(val: Any) -> set[str]:
+    """Parses a scalar comma-separated string, list, or set into a lowercase set of non-empty tokens."""
+    if val is None:
+        return set()
+    if isinstance(val, (set, frozenset, list, tuple)):
+        return {cleaned for item in val if (cleaned := clean_prompt_value(item).lower())}
+    cleaned = clean_prompt_value(val)
+    if not cleaned:
+        return set()
+    return {part.strip().lower() for part in cleaned.split(",") if part.strip()}
+
+
 def format_catalog_row_for_reranker(row: dict, domain: str = config.DOMAIN_MARKET) -> str:
     """Extracts catalog row fields and formats them for Stage-2 SKU-to-Catalog reranking."""
     cand_name = (
         clean_prompt_value(row.get("clean_no_weights"))
         or clean_prompt_value(strip_weight_tokens(clean_prompt_value(row.get("clean_text"))))
-        or clean_prompt_value(row.get("Name"))
+        or clean_prompt_value(row.get("name"))
     )
-    cand_cat = (
-        clean_prompt_value(row.get("SellerCategory"))
-        or clean_prompt_value(row.get("Seller_Category"))
-        or clean_prompt_value(row.get("seller_category"))
-    )
-    cand_ents = row.get("entities") if isinstance(row.get("entities"), dict) else {}
+    cand_cat = clean_prompt_value(row.get("seller_category"))
     attr_key = "flavor" if domain == config.DOMAIN_FOOD else "brand"
-    raw_attr = clean_prompt_value(row.get(attr_key.capitalize())) or clean_prompt_value(
-        row.get(attr_key)
+    raw_attr = row.get(attr_key)
+    cand_bf = (
+        ", ".join(sorted(parse_tag_set(raw_attr)))
+        if isinstance(raw_attr, (set, frozenset, list, tuple))
+        else clean_prompt_value(raw_attr)
     )
-    cand_bf = raw_attr or ", ".join(sorted(str(x) for x in cand_ents.get(attr_key, []) if x))
-    cand_desc = clean_prompt_value(row.get("Description")) or clean_prompt_value(
-        row.get("description")
-    )
+    cand_desc = clean_prompt_value(row.get("description"))
     return format_matcher_rerank_text(
         name=cand_name,
         seller_category=cand_cat,

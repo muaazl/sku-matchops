@@ -28,8 +28,17 @@ SENSITIVE_SUBSTRINGS = (
 )
 
 _SKIPPED_PATH_SUFFIXES = ("/stream",)
+_SKIPPED_PATH_PREFIXES = ("/upload",)
 _SKIPPED_EXACT_PATHS = {"/health", "/ready", "/metrics"}
 _AUDIT_MAX_BODY_BYTES = 64 * 1024  # 64 KB
+
+
+def _is_audit_skipped_path(path: str) -> bool:
+    return (
+        path in _SKIPPED_EXACT_PATHS
+        or path.endswith(_SKIPPED_PATH_SUFFIXES)
+        or any(path == prefix or path.startswith(f"{prefix}/") for prefix in _SKIPPED_PATH_PREFIXES)
+    )
 
 
 def redact_sensitive_data(obj: Any) -> Any:
@@ -78,7 +87,7 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
-        if path in _SKIPPED_EXACT_PATHS or path.endswith(_SKIPPED_PATH_SUFFIXES):
+        if _is_audit_skipped_path(path):
             return await call_next(request)
 
         start = time.perf_counter()

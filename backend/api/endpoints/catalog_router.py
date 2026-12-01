@@ -31,9 +31,9 @@ def search_catalog(
     max_price: float | None = None,
     region: str | None = None,
     category: str | None = None,
-    gk_contains: str | None = None,
+    generic_keywords_contains: str | None = None,
     brand: str | None = None,
-    basictype: str | None = None,
+    basic_type: str | None = None,
 ) -> dict:
     """Searches catalog items, brands, and taxonomy dictionaries with optional filters."""
     search_term = q if q is not None else query
@@ -50,9 +50,9 @@ def search_catalog(
             max_price=max_price,
             region=region,
             category=category,
-            gk_contains=gk_contains,
+            generic_keywords_contains=generic_keywords_contains,
             brand=brand,
-            basictype=basictype,
+            basic_type=basic_type,
         )
     except (ServiceValidationError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

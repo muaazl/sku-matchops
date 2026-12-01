@@ -12,18 +12,18 @@ import torch
 from sklearn.preprocessing import StandardScaler
 
 from engine.core import config
-from engine.inference.arcface_model import BTArcFaceNet, FocalLoss
+from engine.inference.arcface_model import BasicTypeArcFaceNet, FocalLoss
 from engine.pipelines.classification_pipeline import TaxonomyClassifier
 
 
-class TestArcFaceBT(unittest.TestCase):
+class TestArcFaceBasicType(unittest.TestCase):
     def setUp(self):
         self.test_dir = Path(tempfile.mkdtemp())
         self.orig_onnx_dir = config.ONNX_DIR
         self.orig_cache_dir = config.CACHE_DIR
         self.orig_arcface_dir = getattr(config, "ARCFACE_DIR", None)
-        self.orig_food_model = config.FOOD_BT_MODEL
-        self.orig_market_model = config.MARKET_BT_MODEL
+        self.orig_food_model = config.FOOD_BASIC_TYPE_MODEL
+        self.orig_market_model = config.MARKET_BASIC_TYPE_MODEL
 
         config.ONNX_DIR = self.test_dir
         config.CACHE_DIR = self.test_dir
@@ -34,16 +34,16 @@ class TestArcFaceBT(unittest.TestCase):
         config.CACHE_DIR = self.orig_cache_dir
         if self.orig_arcface_dir is not None:
             config.ARCFACE_DIR = self.orig_arcface_dir
-        config.FOOD_BT_MODEL = self.orig_food_model
-        config.MARKET_BT_MODEL = self.orig_market_model
+        config.FOOD_BASIC_TYPE_MODEL = self.orig_food_model
+        config.MARKET_BASIC_TYPE_MODEL = self.orig_market_model
         if self.test_dir.exists():
             shutil.rmtree(self.test_dir, ignore_errors=True)
 
-    def test_bt_arcface_net_forward_shapes(self):
-        """Test BTArcFaceNet forward pass for training and inference."""
+    def test_basic_type_arcface_net_forward_shapes(self):
+        """Test BasicTypeArcFaceNet forward pass for training and inference."""
         batch_size = 8
         num_classes = 10
-        model = BTArcFaceNet(
+        model = BasicTypeArcFaceNet(
             in_features=1025, hidden_features=512, num_classes=num_classes, scale=30.0, margin=0.35
         )
 
@@ -84,11 +84,11 @@ class TestArcFaceBT(unittest.TestCase):
     def test_onnx_export_and_int8_quantization(self):
         """Test export to ONNX evaluation graph, INT8 quantization, and ORT execution with mmap."""
         num_classes = 4
-        model = BTArcFaceNet(in_features=1025, hidden_features=512, num_classes=num_classes)
+        model = BasicTypeArcFaceNet(in_features=1025, hidden_features=512, num_classes=num_classes)
         model.eval()
 
-        fp32_path = self.test_dir / "test_bt_arcface.onnx"
-        int8_path = self.test_dir / "test_bt_arcface_int8.onnx"
+        fp32_path = self.test_dir / "test_basic_type_arcface.onnx"
+        int8_path = self.test_dir / "test_basic_type_arcface_int8.onnx"
 
         # 1. Export to ONNX
         dummy_input = torch.randn(1, 1025, dtype=torch.float32)
@@ -129,11 +129,11 @@ class TestArcFaceBT(unittest.TestCase):
 
     def test_fail_fast_missing_model_exception(self):
         """Service must fail fast with descriptive exception if ArcFace model/labels are missing."""
-        config.FOOD_BT_MODEL = "arcface"
+        config.FOOD_BASIC_TYPE_MODEL = "arcface"
 
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_FOOD
-        clf.bt_model = "arcface"
+        clf.basic_type_model = "arcface"
 
         with self.assertRaises(RuntimeError) as ctx:
             clf._load_arcface_model()
@@ -143,19 +143,19 @@ class TestArcFaceBT(unittest.TestCase):
 
     def test_fail_fast_corrupt_labels_exception(self):
         """Service must fail fast if label mapping is corrupt."""
-        config.FOOD_BT_MODEL = "arcface"
+        config.FOOD_BASIC_TYPE_MODEL = "arcface"
 
         # Create dummy onnx file
-        onnx_file = self.test_dir / "food_bt_arcface_int8.onnx"
+        onnx_file = self.test_dir / "food_basic_type_arcface_int8.onnx"
         onnx_file.write_bytes(b"corrupt_onnx_bytes")
 
         # Create corrupt labels file
-        labels_file = self.test_dir / "food_bt_arcface_labels.json"
+        labels_file = self.test_dir / "food_basic_type_arcface_labels.json"
         labels_file.write_text("{invalid_json:", encoding="utf-8")
 
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_FOOD
-        clf.bt_model = "arcface"
+        clf.basic_type_model = "arcface"
 
         with self.assertRaises(RuntimeError) as ctx:
             clf._load_arcface_model()
@@ -166,7 +166,7 @@ class TestArcFaceBT(unittest.TestCase):
         """Test ArcFace prediction routing, thresholding, and zero-shot fallback."""
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_FOOD
-        clf.bt_model = "arcface"
+        clf.basic_type_model = "arcface"
         clf.cache_dir = self.test_dir
         clf._trained = True
 
@@ -181,9 +181,9 @@ class TestArcFaceBT(unittest.TestCase):
         clf._arcface_price_scaler = scaler
 
         # Zero-shot fallback descriptions
-        clf.bt_labels = ["Pizza", "Burger", "Beverage"]
-        clf.bt_embs_pure = np.array([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]], dtype=np.float32)
-        clf.bt_embs_desc = np.array([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]], dtype=np.float32)
+        clf.basic_type_labels = ["Pizza", "Burger", "Beverage"]
+        clf.basic_type_embs_pure = np.array([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]], dtype=np.float32)
+        clf.basic_type_embs_desc = np.array([[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]], dtype=np.float32)
 
         # 1. High confidence prediction
         mock_sess = MagicMock()
@@ -192,17 +192,17 @@ class TestArcFaceBT(unittest.TestCase):
         clf._arcface_session = mock_sess
 
         test_vec = np.array([1.0, 0.0], dtype=np.float32)
-        pred, conf, source, _ = clf.predict_bt(test_vec, price=150.0)
+        pred, conf, source, _ = clf.predict_basic_type(test_vec, price=150.0)
 
         self.assertEqual(pred, "Pizza")
         self.assertGreaterEqual(conf, 0.40)
         self.assertEqual(source, "trained")
-        self.assertEqual(clf.active_bt_model, "arcface")
+        self.assertEqual(clf.active_basic_type_model, "arcface")
 
         # 2. Low confidence (< 0.40) -> falls back to zero-shot
         # Uniform logits -> confidence 1/3 = 0.333 (< 0.40)
         mock_sess.run.return_value = [np.array([[1.0, 1.0, 1.0]], dtype=np.float32)]
-        pred_zs, conf_zs, source_zs, _ = clf.predict_bt(test_vec, price=150.0)
+        pred_zs, conf_zs, source_zs, _ = clf.predict_basic_type(test_vec, price=150.0)
 
         self.assertEqual(source_zs, "zero-shot")
         self.assertEqual(pred_zs, "Pizza")  # Matched via cosine similarity in zero-shot
@@ -211,35 +211,35 @@ class TestArcFaceBT(unittest.TestCase):
         """When domain is configured for 'logreg', LogReg model must execute without loading ArcFace."""
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_MARKET
-        clf.bt_model = "logreg"
+        clf.basic_type_model = "logreg"
         clf.cache_dir = self.test_dir
         clf._trained = True
 
         # Mock LogReg estimator
         mock_clf = MagicMock()
         mock_clf.predict_proba.return_value = np.array([[0.1, 0.85, 0.05]])
-        clf._bt_clf = mock_clf
+        clf._basic_type_clf = mock_clf
 
         mock_enc = MagicMock()
         mock_enc.classes_ = np.array(["Shampoo", "Soap", "Toothpaste"])
-        clf._bt_enc = mock_enc
+        clf._basic_type_enc = mock_enc
 
         clf._price_scaler = None
         clf._arcface_session = None
 
         test_vec = np.zeros(1024, dtype=np.float32)
-        pred, conf, source, _ = clf.predict_bt(test_vec, price=50.0)
+        pred, conf, source, _ = clf.predict_basic_type(test_vec, price=50.0)
 
         self.assertEqual(pred, "Soap")
         self.assertAlmostEqual(conf, 0.85)
         self.assertEqual(source, "trained")
-        self.assertEqual(clf.active_bt_model, "logreg")
+        self.assertEqual(clf.active_basic_type_model, "logreg")
 
-    def test_batch_predict_bt_arcface(self):
-        """Test batch_predict_bt routing with ArcFace."""
+    def test_batch_predict_basic_type_arcface(self):
+        """Test batch_predict_basic_type routing with ArcFace."""
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_FOOD
-        clf.bt_model = "arcface"
+        clf.basic_type_model = "arcface"
         clf.cache_dir = self.test_dir
         clf._trained = True
 
@@ -252,9 +252,9 @@ class TestArcFaceBT(unittest.TestCase):
         scaler.var_ = np.array([0.25], dtype=np.float32)
         clf._arcface_price_scaler = scaler
 
-        clf.bt_labels = ["Pizza", "Burger", "Beverage"]
-        clf.bt_embs_pure = np.eye(3, dtype=np.float32)
-        clf.bt_embs_desc = np.eye(3, dtype=np.float32)
+        clf.basic_type_labels = ["Pizza", "Burger", "Beverage"]
+        clf.basic_type_embs_pure = np.eye(3, dtype=np.float32)
+        clf.basic_type_embs_desc = np.eye(3, dtype=np.float32)
 
         mock_sess = MagicMock()
         # Item 0: confident Pizza, Item 1: ambiguous (falls back to zero-shot Burger)
@@ -277,7 +277,7 @@ class TestArcFaceBT(unittest.TestCase):
             dtype=np.float32,
         )
 
-        results = clf.batch_predict_bt(test_vecs, [100.0, 200.0])
+        results = clf.batch_predict_basic_type(test_vecs, [100.0, 200.0])
         self.assertEqual(len(results), 2)
         # Item 0: trained arcface
         self.assertEqual(results[0][0], "Pizza")
@@ -286,23 +286,25 @@ class TestArcFaceBT(unittest.TestCase):
         self.assertEqual(results[1][0], "Burger")
         self.assertEqual(results[1][2], "zero-shot")
 
-    def test_tagger_metadata_includes_active_model(self):
-        """Tagger batch classification output dicts must include 'model' and 'bt_model'."""
+    def test_tagger_metadata_omits_model_fields(self):
+        """Tagger batch classification output dicts must omit 'model'/'basic_type_model' while keeping active model in reasoning."""
         from engine.pipelines.classification_pipeline import tag_all_skus
 
         clf = TaxonomyClassifier.__new__(TaxonomyClassifier)
         clf.domain = config.DOMAIN_FOOD
-        clf.bt_model = "arcface"
+        clf.basic_type_model = "arcface"
         clf.cache_dir = self.test_dir
         clf._trained = True
         clf.food_flavors_dict = {}
-        clf.bt_to_gk_umbrella = {}
-        clf.bt_gk_map = {}
+        clf.basic_type_to_generic_keywords_umbrella = {}
+        clf.basic_type_generic_keywords_map = {}
 
-        clf.batch_predict_bt = MagicMock(return_value=[("Pizza", 0.92, "trained", [])])
+        clf.batch_predict_basic_type = MagicMock(return_value=[("Pizza", 0.92, "trained", [])])
         clf.batch_predict_third_tag = MagicMock(return_value=[("Italian", 0.88, "trained")])
-        clf.batch_predict_gk = MagicMock(return_value=[(["Cheese", "Crust"], 0.85, "trained")])
-        clf.get_guaranteed_gk = MagicMock(return_value=[])
+        clf.batch_predict_generic_keywords = MagicMock(
+            return_value=[(["Cheese", "Crust"], 0.85, "trained")]
+        )
+        clf.get_guaranteed_generic_keywords = MagicMock(return_value=[])
 
         mock_vs = MagicMock()
         mock_vs.hybrid_search.return_value = []
@@ -325,15 +327,15 @@ class TestArcFaceBT(unittest.TestCase):
 
         self.assertEqual(len(res), 1)
         item = res[0]
-        self.assertEqual(item["suggested_bt"], "Pizza")
-        self.assertEqual(item["model"], "arcface")
-        self.assertEqual(item["bt_model"], "arcface")
+        self.assertEqual(item["suggested_basic_type"], "Pizza")
+        self.assertNotIn("model", item)
+        self.assertNotIn("basic_type_model", item)
         self.assertIn("Classifier (arcface):", item["reasoning"])
 
     @patch("scripts.sync.extract_embeddings")
-    def test_train_bt_head_synthetic_pipeline(self, mock_extract):
-        """Test train_bt_arcface end-to-end with mock catalog and embeddings."""
-        from scripts.sync import train_bt_arcface
+    def test_train_basic_type_head_synthetic_pipeline(self, mock_extract):
+        """Test train_basic_type_arcface end-to-end with mock catalog and embeddings."""
+        from scripts.sync import train_basic_type_arcface
 
         # Mock embeddings to avoid loading heavy embedding model in tests
         mock_extract.return_value = np.random.randn(20, 1024).astype(np.float32)
@@ -342,7 +344,7 @@ class TestArcFaceBT(unittest.TestCase):
         sample_df = pd.DataFrame(
             {
                 "Name": [f"Item {i}" for i in range(20)],
-                "basictype": [f"BT_{i % 3}" for i in range(20)],
+                "basictype": [f"BasicType_{i % 3}" for i in range(20)],
                 "Description": [f"Desc {i}" for i in range(20)],
                 "Category": [f"Cat {i % 2}" for i in range(20)],
                 "Price": [10.0 + i for i in range(20)],
@@ -352,7 +354,7 @@ class TestArcFaceBT(unittest.TestCase):
         with pd.ExcelWriter(sample_path) as writer:
             sample_df.to_excel(writer, sheet_name=config.FOOD_CATALOG_SHEET, index=False)
 
-        artifacts = train_bt_arcface(
+        artifacts = train_basic_type_arcface(
             domain=config.DOMAIN_FOOD,
             epochs=2,
             batch_size=8,
@@ -364,7 +366,9 @@ class TestArcFaceBT(unittest.TestCase):
         )
 
         self.assertNotIn("fp32_onnx", artifacts)
-        self.assertFalse((self.test_dir / f"{config.DOMAIN_FOOD}_bt_arcface.onnx").exists())
+        self.assertFalse(
+            (self.test_dir / f"{config.DOMAIN_FOOD}_basic_type_arcface.onnx").exists()
+        )
         self.assertTrue(Path(artifacts["int8_onnx"]).exists())
         self.assertTrue(Path(artifacts["labels_json"]).exists())
         self.assertTrue(Path(artifacts["meta_joblib"]).exists())

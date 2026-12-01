@@ -87,7 +87,7 @@ export function RuleActionsEditor({ actions, ruleDomain, onUpdateActions }) {
         variant="outlined"
         startIcon={<Add sx={{ fontSize: 14 }} />}
         sx={{ alignSelf: 'flex-start' }}
-        onClick={() => onUpdateActions([...actions, { action_type: 'set_bt', value: '' }])}
+        onClick={() => onUpdateActions([...actions, { action_type: 'set_basic_type', value: '' }])}
       >
         Add action
       </Button>

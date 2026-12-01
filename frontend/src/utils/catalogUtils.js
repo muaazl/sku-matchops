@@ -1,22 +1,26 @@
 export function getCatalogDatasets(domain) {
   return [
     { id: 'catalog', label: 'Catalog SKUs' },
-    { id: 'gk', label: 'Generic Keywords' },
-    { id: 'bt', label: 'Basic Type' },
+    { id: 'generic_keywords', label: 'Generic Keywords' },
+    { id: 'basic_type', label: 'Basic Type' },
     { id: 'category', label: domain === 'food' ? 'Region' : 'Categories' },
     { id: 'brands', label: domain === 'food' ? 'Flavors List' : 'Brands List' },
-    { id: 'bt_gk_map', label: 'Basic Type - Generic Keywords Map' },
+    { id: 'basic_type_generic_keywords_map', label: 'Basic Type - Generic Keywords Map' },
   ];
 }
 
 export function getCatalogMetricCards(domain) {
   return [
     { id: 'catalog', label: 'Catalog SKUs', statKey: 'catalog' },
-    { id: 'gk', label: 'Generic Keywords', statKey: 'gk' },
-    { id: 'bt', label: 'Basic Type', statKey: 'bt' },
+    { id: 'generic_keywords', label: 'Generic Keywords', statKey: 'generic_keywords' },
+    { id: 'basic_type', label: 'Basic Type', statKey: 'basic_type' },
     { id: 'category', label: domain === 'food' ? 'Region' : 'Categories', statKey: 'category' },
     { id: 'brands', label: domain === 'food' ? 'Flavors List' : 'Brands List', statKey: 'brands' },
-    { id: 'bt_gk_map', label: 'Basic Type - Generic Keywords Map', statKey: 'bt_gk_map' },
+    {
+      id: 'basic_type_generic_keywords_map',
+      label: 'Basic Type - Generic Keywords Map',
+      statKey: 'basic_type_generic_keywords_map',
+    },
   ];
 }
 
@@ -38,22 +42,23 @@ export function getCatalogColumns(dataset, domain) {
           { field: 'name', headerName: 'SKU Name', flex: 1.5, minWidth: 260 },
           { field: 'category', headerName: 'Categories', width: 140 },
           { field: 'generic_keywords', headerName: 'Generic Keywords', flex: 1.2, minWidth: 250 },
-          { field: 'basictype', headerName: 'Basic Type', width: 150 },
+          { field: 'basic_type', headerName: 'Basic Type', width: 150 },
           { field: 'brand', headerName: 'Brand', width: 140 },
+          { field: 'seller_category', headerName: 'Seller Category', width: 150 },
           { field: 'price', headerName: 'Price', width: 100, valueFormatter: formatPrice },
-          { field: 'merchant', headerName: 'Merchant', width: 130 },
         ];
       }
       return [
         { field: 'name', headerName: 'SKU Name', flex: 1.5, minWidth: 260 },
         { field: 'generic_keywords', headerName: 'Generic Keywords', flex: 1.2, minWidth: 250 },
-        { field: 'basictype', headerName: 'Basic Type', width: 150 },
+        { field: 'basic_type', headerName: 'Basic Type', width: 150 },
         { field: 'region', headerName: 'Region', width: 120 },
         { field: 'flavor', headerName: 'Flavor', width: 140 },
+        { field: 'seller_category', headerName: 'Seller Category', width: 150 },
         { field: 'price', headerName: 'Price', width: 100, valueFormatter: formatPrice },
         { field: 'description', headerName: 'Description', flex: 1, minWidth: 200 },
       ];
-    case 'gk':
+    case 'generic_keywords':
       return [
         { field: 'name', headerName: 'Generic Keywords Tag', flex: 1, minWidth: 250 },
         {
@@ -65,7 +70,7 @@ export function getCatalogColumns(dataset, domain) {
           valueFormatter: formatCount,
         },
       ];
-    case 'bt':
+    case 'basic_type':
       return [
         { field: 'name', headerName: 'Basic Type Tag', flex: 1, minWidth: 250 },
         {
@@ -120,12 +125,12 @@ export function getCatalogColumns(dataset, domain) {
           valueFormatter: formatCount,
         },
       ];
-    case 'bt_gk_map':
+    case 'basic_type_generic_keywords_map':
       return [
-        { field: 'bt', headerName: 'Basic Type', flex: 1, minWidth: 180 },
-        { field: 'gks', headerName: 'Mapped Generic Keywords', flex: 2, minWidth: 350 },
+        { field: 'basic_type', headerName: 'Basic Type', flex: 1, minWidth: 180 },
+        { field: 'generic_keywords', headerName: 'Mapped Generic Keywords', flex: 2, minWidth: 350 },
         {
-          field: 'gk_count',
+          field: 'generic_keywords_count',
           headerName: 'Mapped Generic Keywords Count',
           width: 160,
           align: 'right',
@@ -147,11 +152,15 @@ export function getCatalogColumns(dataset, domain) {
 }
 
 export function resolveTagSuggestionTarget(type, ruleDomain) {
-  if (type === 'bt_is' || type === 'set_bt') {
-    return { dataset: 'bt', domains: ruleDomain ? [ruleDomain] : [] };
+  if (type === 'basic_type_is' || type === 'set_basic_type') {
+    return { dataset: 'basic_type', domains: ruleDomain ? [ruleDomain] : [] };
   }
-  if (type === 'gk_contains' || type === 'add_gk' || type === 'remove_gk') {
-    return { dataset: 'gk', domains: ruleDomain ? [ruleDomain] : [] };
+  if (
+    type === 'generic_keywords_contains' ||
+    type === 'add_generic_keyword' ||
+    type === 'remove_generic_keyword'
+  ) {
+    return { dataset: 'generic_keywords', domains: ruleDomain ? [ruleDomain] : [] };
   }
   if (type === 'region_is' || type === 'set_region') {
     return { dataset: 'category', domains: ['food'] };

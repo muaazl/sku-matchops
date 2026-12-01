@@ -66,8 +66,8 @@ class ArcFaceHead(nn.Module):
         return output * self.scale
 
 
-class BTArcFaceNet(nn.Module):
-    """Deep metric learning network for BasicType classification over embedding + log-price."""
+class BasicTypeArcFaceNet(nn.Module):
+    """Deep metric learning network for basic_type classification over embedding + log-price."""
 
     def __init__(
         self,
@@ -140,15 +140,15 @@ class ArcFaceOnnxModel:
 
     def load_arcface_artifacts(self, domain: str) -> None:
         """Loads domain ArcFace ONNX session, label mapping, and price scaler with validation."""
-        onnx_path = Path(config.get_bt_arcface_onnx_path(domain))
-        labels_path = Path(config.get_bt_arcface_labels_path(domain))
+        onnx_path = Path(config.get_basic_type_arcface_onnx_path(domain))
+        labels_path = Path(config.get_basic_type_arcface_labels_path(domain))
 
         if not onnx_path.exists() or not labels_path.exists():
             raise RuntimeError(
-                f"[FAIL-FAST] Domain '{domain}' is configured with BT_MODEL='arcface', "
+                f"[FAIL-FAST] Domain '{domain}' is configured with BASIC_TYPE_MODEL='arcface', "
                 f"but required ONNX model file '{onnx_path}' or label mapping '{labels_path}' is missing. "
                 f"Please train and export the model using 'python -m scripts.sync --arcface rebuild --domain {domain}' "
-                f"or configure {domain.upper()}_BT_MODEL=logreg in your environment."
+                f"or configure {domain.upper()}_BASIC_TYPE_MODEL=logreg in your environment."
             )
 
         try:

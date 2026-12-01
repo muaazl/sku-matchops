@@ -41,9 +41,9 @@ def test_text_pipeline_multipack_units_weights_and_unicode():
 def test_ner_engine_dict_priority_weak_brands_and_layer2_skip():
     brands_df = pd.DataFrame(
         [
-            {"Brand Name": "Kotmale", "Aliases": "kotmale dairy", "Is_Weak": 0},
-            {"Brand Name": "Fresh", "Aliases": "", "Is_Weak": 1},
-            {"Brand Name": "Anchor", "Aliases": "anchr", "Is_Weak": 0},
+            {"name": "Kotmale", "aliases": "kotmale dairy", "is_weak": 0},
+            {"name": "Fresh", "aliases": "", "is_weak": 1},
+            {"name": "Anchor", "aliases": "anchr", "is_weak": 0},
         ]
     )
     mock_gliner = MagicMock(spec=["predict_entities"])
@@ -70,18 +70,18 @@ def test_ner_engine_food_domain_collects_all_flavors_and_fuzzy_fallback():
     flavors_df = pd.DataFrame(
         [
             {
-                "Flavor Name": "Chicken",
-                "Aliases": "chk",
-                "Is_Meat": 1,
-                "Is_Vegetable": 0,
-                "Is_Seafood": 0,
+                "name": "Chicken",
+                "aliases": "chk",
+                "is_meat": 1,
+                "is_vegetable": 0,
+                "is_seafood": 0,
             },
             {
-                "Flavor Name": "Prawn",
-                "Aliases": "shrimp",
-                "Is_Meat": 0,
-                "Is_Vegetable": 0,
-                "Is_Seafood": 1,
+                "name": "Prawn",
+                "aliases": "shrimp",
+                "is_meat": 0,
+                "is_vegetable": 0,
+                "is_seafood": 1,
             },
         ]
     )

@@ -52,10 +52,13 @@ export function computeElapsedSeconds(startedAt, nowMs = Date.now()) {
   return Math.max(1, Math.floor((nowMs - parsed.getTime()) / 1000));
 }
 
-export function formatGk(gkJson, fallback = '—') {
-  if (!gkJson || gkJson === 'None' || gkJson === '["None"]') return fallback;
+export function formatGenericKeywords(genericKeywordsJson, fallback = '—') {
+  if (!genericKeywordsJson || genericKeywordsJson === 'None' || genericKeywordsJson === '["None"]') {
+    return fallback;
+  }
   try {
-    const parsed = typeof gkJson === 'string' ? JSON.parse(gkJson) : gkJson;
+    const parsed =
+      typeof genericKeywordsJson === 'string' ? JSON.parse(genericKeywordsJson) : genericKeywordsJson;
     if (Array.isArray(parsed)) {
       return parsed.filter(Boolean).join(', ') || fallback;
     }
@@ -64,12 +67,12 @@ export function formatGk(gkJson, fallback = '—') {
     }
     return String(parsed) || fallback;
   } catch {
-    return String(gkJson) || fallback;
+    return String(genericKeywordsJson) || fallback;
   }
 }
 
-export function formatGkText(gkJson) {
-  return formatGk(gkJson, '');
+export function formatGenericKeywordsText(genericKeywordsJson) {
+  return formatGenericKeywords(genericKeywordsJson, '');
 }
 
 export function normalizeConfidencePct(value) {
@@ -120,4 +123,24 @@ export function formatJsonPretty(value) {
   } catch {
     return value;
   }
+}
+
+const CANONICAL_PAYLOAD_KEYS = ['db_uid', 'name', 'description', 'seller_category', 'price', 'basic_type', 'row_hash'];
+
+export function orderPayloadKeys(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return payload;
+  }
+  const ordered = {};
+  for (const key of CANONICAL_PAYLOAD_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(payload, key)) {
+      ordered[key] = payload[key];
+    }
+  }
+  for (const key of Object.keys(payload).sort()) {
+    if (!Object.prototype.hasOwnProperty.call(ordered, key)) {
+      ordered[key] = payload[key];
+    }
+  }
+  return ordered;
 }

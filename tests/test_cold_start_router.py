@@ -44,12 +44,12 @@ class TestColdStartRouter(unittest.TestCase):
         # 'Mature Tag C': 25 examples (Tier 3 Warm Centroid)
         cat_df = pd.DataFrame(
             {
-                "Name": ["item"] * 30,
-                "basictype": (["Emerging Tag B"] * 5) + (["Mature Tag C"] * 25),
+                "name": ["item"] * 30,
+                "basic_type": (["Emerging Tag B"] * 5) + (["Mature Tag C"] * 25),
             }
         )
 
-        registered_bts = ["Novel Tag A", "Emerging Tag B", "Mature Tag C"]
+        registered_basic_types = ["Novel Tag A", "Emerging Tag B", "Mature Tag C"]
         descriptions = {
             "Novel Tag A": "A brand new market tag without prior labeled data",
             "Emerging Tag B": "Few examples available",
@@ -57,7 +57,7 @@ class TestColdStartRouter(unittest.TestCase):
         }
 
         registry.sync_from_catalog(
-            registered_bts=registered_bts,
+            registered_basic_types=registered_basic_types,
             descriptions=descriptions,
             cat_df=cat_df,
             embed_engine=None,
@@ -142,32 +142,36 @@ class TestColdStartRouter(unittest.TestCase):
             vector_store=mock_vs,
             top_k=5,
             confidence_threshold=0.50,
-            gk_weight_threshold=0.35,
+            generic_keywords_weight_threshold=0.35,
         )
 
-        # Synthetic top-k retrieved catalog items with similarities, BTs, and GKs
+        # Synthetic top-k retrieved catalog items with similarities, Basic Types, and Generic Keywords
         neighbor_hits = [
             {
-                "basictype": "Oat Milk Barista",
-                "Generic keywords": "oat milk, barista, plant milk",
+                "basic_type": "Oat Milk Barista",
+                "generic_keywords": "oat milk, barista, plant milk",
                 "_qdrant_score_": 0.90,
             },
             {
-                "basictype": "Oat Milk Barista",
-                "Generic keywords": "oat milk, plant milk",
+                "basic_type": "Oat Milk Barista",
+                "generic_keywords": "oat milk, plant milk",
                 "_qdrant_score_": 0.85,
             },
             {
-                "basictype": "Oat Milk Barista",
-                "Generic keywords": "oat milk, barista",
+                "basic_type": "Oat Milk Barista",
+                "generic_keywords": "oat milk, barista",
                 "_qdrant_score_": 0.80,
             },
             {
-                "basictype": "Almond Milk",
-                "Generic keywords": "almond milk, nut milk",
+                "basic_type": "Almond Milk",
+                "generic_keywords": "almond milk, nut milk",
                 "_qdrant_score_": 0.60,
             },
-            {"basictype": "Almond Milk", "Generic keywords": "almond milk", "_qdrant_score_": 0.50},
+            {
+                "basic_type": "Almond Milk",
+                "generic_keywords": "almond milk",
+                "_qdrant_score_": 0.50,
+            },
         ]
         # Total similarity = 0.90 + 0.85 + 0.80 + 0.60 + 0.50 = 3.65
         # Oat Milk Barista sum = 2.55 -> Prob = 2.55 / 3.65 = 0.6986 (~0.70)
@@ -178,17 +182,19 @@ class TestColdStartRouter(unittest.TestCase):
         # 'plant milk': (0.90 + 0.85) / 3.65 = 1.75 / 3.65 = 0.4794 >= 0.35 (KEEP)
         # 'almond milk': (0.60 + 0.50) / 3.65 = 1.10 / 3.65 = 0.3013 < 0.35 (DROP)
 
-        best_bt, prob, propagated_gks, src = tier2.evaluate_neighbors(neighbor_hits)
+        best_basic_type, prob, propagated_generic_keywords, src = tier2.evaluate_neighbors(
+            neighbor_hits
+        )
 
-        self.assertEqual(best_bt, "Oat Milk Barista")
+        self.assertEqual(best_basic_type, "Oat Milk Barista")
         self.assertAlmostEqual(prob, 2.55 / 3.65, places=3)
         self.assertEqual(src, "few-shot")
 
         # Verify propagated keywords order and thresholds
-        self.assertIn("oat milk", propagated_gks)
-        self.assertIn("barista", propagated_gks)
-        self.assertIn("plant milk", propagated_gks)
-        self.assertNotIn("almond milk", propagated_gks)
+        self.assertIn("oat milk", propagated_generic_keywords)
+        self.assertIn("barista", propagated_generic_keywords)
+        self.assertIn("plant milk", propagated_generic_keywords)
+        self.assertNotIn("almond milk", propagated_generic_keywords)
 
     def test_tier3_temperature_scaled_centroid_prediction(self):
         """Tests Tier 3 normalized centroid matrix multiplication with temperature scaling."""
@@ -232,7 +238,7 @@ class TestColdStartRouter(unittest.TestCase):
     def test_router_integration_as_classifier_fallback(self, _mock_load):
         """Tests that ColdStartRouter acts as a seamless fallback inside TaxonomyClassifier."""
         descriptions = {
-            "bt_descriptions": {
+            "basic_type_descriptions": {
                 "Standard Coffee": "Traditional brewed filter coffee",
                 "New Cold Brew Tag": "Steeped cold coffee concentrate drink",
             }
@@ -272,10 +278,10 @@ class TestColdStartRouter(unittest.TestCase):
 
         cat_df = pd.DataFrame(
             {
-                "Name": [f"item {i}" for i in range(20)],
-                "Description": [np.nan] * 20,
+                "name": [f"item {i}" for i in range(20)],
+                "description": [np.nan] * 20,
                 "category": [np.nan] * 20,
-                "basictype": ["Mature"] * 20,
+                "basic_type": ["Mature"] * 20,
             }
         )
         vec = np.ones(1024, dtype=np.float32)
@@ -303,7 +309,7 @@ class TestColdStartRouter(unittest.TestCase):
             domain="market",
             embed_engine=MagicMock(spec=EmbeddingModel),
             vector_store=None,
-            descriptions={"bt_descriptions": {}},
+            descriptions={"basic_type_descriptions": {}},
             cache_dir=self.test_dir,
         )
         # 3 orthogonal centroids -> query equidistant to all 3 -> softmax ~0.333 < REVIEW_THRESHOLD (0.50)
@@ -321,6 +327,56 @@ class TestColdStartRouter(unittest.TestCase):
         batch = router.route_batch(q.reshape(1, -1), sku_names=["Unknown Item"])[0]
         self.assertEqual(single, ("", 0.0, "zero-shot", []))
         self.assertEqual(batch, single)
+
+    def test_tier2_few_shot_hydrates_generic_keywords_by_db_uid(self):
+        """Tier 2 must propagate GKs via db_uid lookup when Qdrant neighbor hits omit generic_keywords."""
+        cat_df = pd.DataFrame(
+            {
+                "db_uid": ["oat1#occ_1", "oat2#occ_1", "oat3#occ_1", "alm1#occ_1"],
+                "name": ["Oat 1", "Oat 2", "Oat 3", "Almond 1"],
+                "basic_type": [
+                    "Oat Milk Barista",
+                    "Oat Milk Barista",
+                    "Oat Milk Barista",
+                    "Almond Milk",
+                ],
+                "generic_keywords": [
+                    "oat milk, barista, plant milk",
+                    "oat milk, plant milk",
+                    "oat milk, barista",
+                    "almond milk",
+                ],
+            }
+        )
+        mock_vs = MagicMock()
+        mock_vs.search_catalog_neighbors.return_value = [
+            {"db_uid": "oat1#occ_1", "basic_type": "Oat Milk Barista", "_qdrant_score_": 0.90},
+            {"db_uid": "oat2#occ_1", "basic_type": "Oat Milk Barista", "_qdrant_score_": 0.85},
+            {"db_uid": "oat3#occ_1", "basic_type": "Oat Milk Barista", "_qdrant_score_": 0.80},
+            {"db_uid": "alm1#occ_1", "basic_type": "Almond Milk", "_qdrant_score_": 0.55},
+        ]
+        router = ColdStartRouter(
+            domain="market",
+            embed_engine=MagicMock(spec=EmbeddingModel),
+            vector_store=mock_vs,
+            descriptions={
+                "basic_type_descriptions": {
+                    "Oat Milk Barista": "Oat milk",
+                    "Almond Milk": "Almond",
+                }
+            },
+            cat_df=cat_df,
+            cache_dir=self.test_dir,
+        )
+        basic_type, conf, generic_keywords, src = router.tier2_few_shot.predict(
+            np.ones(4, dtype=np.float32), "market"
+        )
+        self.assertEqual(basic_type, "Oat Milk Barista")
+        self.assertEqual(src, "few-shot")
+        self.assertGreater(conf, 0.7)
+        self.assertIn("oat milk", generic_keywords)
+        self.assertIn("barista", generic_keywords)
+        self.assertNotIn("almond milk", generic_keywords)
 
 
 if __name__ == "__main__":

@@ -89,18 +89,18 @@ def test_process_request_food_protein_prioritization_and_short_df_alignment(monk
 
     class _FakeMatcher:
         def process_inputs(self, df, progress_callback=None):
-            seen_inputs.extend(df["SKU"].tolist())
+            seen_inputs.extend(df["name"].tolist())
             # Deliberately return fewer rows than inputs to verify positional padding
             return pd.DataFrame(
                 [
                     {
-                        "Matched Catalog Name": f"Catalog {i}",
-                        "Final Score": 0.91,
-                        "Status": "High Confidence",
-                        "Logic Notes": "Exact",
-                        "BasicType": "Rice",
-                        "GenericKeywords": "Food",
-                        "Region": "Asian",
+                        "matched_catalog_name": f"Catalog {i}",
+                        "score": 0.91,
+                        "status": "High Confidence",
+                        "logic_notes": "Exact",
+                        "basic_type": "Rice",
+                        "generic_keywords": "Food",
+                        "region": "Asian",
                     }
                     for i in range(len(df) - 1)
                 ]
@@ -129,8 +129,13 @@ def test_process_request_food_protein_prioritization_and_short_df_alignment(monk
     ]
     assert res["total"] == len(skus)
     assert res["results"][0]["matched_catalog_name"] == "Catalog 0"
+    assert res["results"][0]["basic_type_confidence"] == pytest.approx(0.91)
+    assert res["results"][0]["generic_keywords_confidence"] == pytest.approx(0.91)
+    assert res["results"][0]["region_confidence"] == pytest.approx(0.91)
+    assert res["results"][0]["basic_type_status"] == "High Confidence"
     assert res["results"][-1]["matched_catalog_name"] == ""
     assert res["results"][-1]["status"] == "Low / Rejected"
+    assert res["results"][-1]["basic_type_confidence"] == 0.0
     assert res["results"][-1]["logic_notes"] == "No candidate found"
 
 
@@ -146,31 +151,31 @@ def test_pipeline_escalation_decision_and_rules_application(monkeypatch):
     match_rows = pd.DataFrame(
         [
             {
-                "Matched Catalog Name": "Exact Dish",
-                "Final Score": 0.94,
-                "Status": "High Confidence",
-                "Logic Notes": "Exact match",
-                "BasicType": "Rice",
-                "GenericKeywords": "Rice",
-                "Region": "Local",
+                "matched_catalog_name": "Exact Dish",
+                "score": 0.94,
+                "status": "High Confidence",
+                "logic_notes": "Exact match",
+                "basic_type": "Rice",
+                "generic_keywords": "Rice",
+                "region": "Local",
             },
             {
-                "Matched Catalog Name": "Poor Guess",
-                "Final Score": 0.35,
-                "Status": "Low Confidence",
-                "Logic Notes": "Weak vector candidate",
-                "BasicType": "Noodles",
-                "GenericKeywords": "Noodles",
-                "Region": "Asian",
+                "matched_catalog_name": "Poor Guess",
+                "score": 0.35,
+                "status": "Low Confidence",
+                "logic_notes": "Weak vector candidate",
+                "basic_type": "Noodles",
+                "generic_keywords": "Noodles",
+                "region": "Asian",
             },
             {
-                "Matched Catalog Name": "Decent Fuzzy",
-                "Final Score": 0.58,
-                "Status": "Low Confidence",
-                "Logic Notes": "Fuzzy fallback",
-                "BasicType": "Curry",
-                "GenericKeywords": "Curry",
-                "Region": "Sri Lankan",
+                "matched_catalog_name": "Decent Fuzzy",
+                "score": 0.58,
+                "status": "Low Confidence",
+                "logic_notes": "Fuzzy fallback",
+                "basic_type": "Curry",
+                "generic_keywords": "Curry",
+                "region": "Sri Lankan",
             },
         ]
     )
@@ -185,53 +190,47 @@ def test_pipeline_escalation_decision_and_rules_application(monkeypatch):
         # Escalated indices are [1, 2, 3]
         return [
             {
-                "suggested_bt": "Kottu",
-                "bt_confidence": 0.90,
-                "bt_status": "AUTO",
-                "suggested_gk": "Kottu, Street Food",
-                "gk_confidence": 0.85,
-                "gk_status": "AUTO",
+                "suggested_basic_type": "Kottu",
+                "basic_type_confidence": 0.90,
+                "basic_type_status": "AUTO",
+                "suggested_generic_keywords": "Kottu, Street Food",
+                "generic_keywords_confidence": 0.85,
+                "generic_keywords_status": "AUTO",
                 "suggested_region": "Sri Lankan",
                 "region_confidence": 0.80,
                 "region_status": "AUTO",
-                "model": "arcface",
-                "bt_model": "arcface",
-                "reasoning": "Classifier: BT=Kottu",
+                "reasoning": "Classifier: Basic Type=Kottu",
             },
             {
-                "suggested_bt": "Soup",
-                "bt_confidence": 0.40,
-                "bt_status": "LOW",
-                "suggested_gk": "Soup",
-                "gk_confidence": 0.40,
-                "gk_status": "LOW",
+                "suggested_basic_type": "Soup",
+                "basic_type_confidence": 0.40,
+                "basic_type_status": "LOW",
+                "suggested_generic_keywords": "Soup",
+                "generic_keywords_confidence": 0.40,
+                "generic_keywords_status": "LOW",
                 "suggested_region": "Asian",
                 "region_confidence": 0.40,
                 "region_status": "LOW",
-                "model": "logreg",
-                "bt_model": "logreg",
-                "reasoning": "Classifier: BT=Soup",
+                "reasoning": "Classifier: Basic Type=Soup",
             },
             {
-                "suggested_bt": "Snacks",
-                "bt_confidence": 0.72,
-                "bt_status": "REVIEW",
-                "suggested_gk": "Snacks",
-                "gk_confidence": 0.70,
-                "gk_status": "REVIEW",
+                "suggested_basic_type": "Snacks",
+                "basic_type_confidence": 0.72,
+                "basic_type_status": "REVIEW",
+                "suggested_generic_keywords": "Snacks",
+                "generic_keywords_confidence": 0.70,
+                "generic_keywords_status": "REVIEW",
                 "suggested_region": "Local",
                 "region_confidence": 0.70,
                 "region_status": "REVIEW",
-                "model": "logreg",
-                "bt_model": "logreg",
-                "reasoning": "Classifier: BT=Snacks",
+                "reasoning": "Classifier: Basic Type=Snacks",
             },
         ]
 
     def _fake_rules(record):
         updated = dict(record)
-        if record["bt"] == "Kottu":
-            updated["gk"] = [*record["gk"], "Popular"]
+        if record["basic_type"] == "Kottu":
+            updated["generic_keywords"] = [*record["generic_keywords"], "Popular"]
             updated["rules_applied"] = [{"rule_id": "rule_kottu", "description": "Add Popular"}]
         else:
             updated["rules_applied"] = []
@@ -258,32 +257,40 @@ def test_pipeline_escalation_decision_and_rules_application(monkeypatch):
     assert res["escalated_count"] == 3
     out = res["results"]
 
-    # SKU 0: High confidence matcher row skips escalation
+    # SKU 0: High confidence matcher row skips escalation and propagates score to all three tags
     assert out[0]["escalated"] is False
     assert out[0]["pipeline_source"] == "Matcher"
-    assert out[0]["suggested_bt"] == "Rice"
+    assert out[0]["suggested_basic_type"] == "Rice"
+    assert out[0]["basic_type_confidence"] == pytest.approx(0.94)
+    assert out[0]["generic_keywords_confidence"] == pytest.approx(0.94)
+    assert out[0]["region_confidence"] == pytest.approx(0.94)
+    assert out[0]["basic_type_status"] == "High Confidence"
+    assert out[0]["generic_keywords_status"] == "High Confidence"
+    assert out[0]["region_status"] == "High Confidence"
 
     # SKU 1: Escalated, classifier (0.90) > matcher (0.35), rule applied
     assert out[1]["escalated"] is True
     assert out[1]["pipeline_source"] == "Classifier"
-    assert out[1]["suggested_bt"] == "Kottu"
+    assert out[1]["suggested_basic_type"] == "Kottu"
     assert (
-        "Escalated from matcher [Weak vector candidate] -> Classifier: BT=Kottu"
+        "Escalated from matcher [Weak vector candidate] -> Classifier: Basic Type=Kottu"
         == out[1]["logic_notes"]
     )
-    assert out[1]["suggested_gk"] == "Kottu, Street Food, Popular"
+    assert out[1]["suggested_generic_keywords"] == "Kottu, Street Food, Popular"
     assert json.loads(out[1]["rules_applied"])[0]["rule_id"] == "rule_kottu"
 
     # SKU 2: Escalated, classifier (0.40) <= matcher (0.58), matcher kept
     assert out[2]["escalated"] is True
     assert out[2]["pipeline_source"] == "Matcher"
-    assert out[2]["suggested_bt"] == "Curry"
-    assert out[2]["bt_confidence"] is None
+    assert out[2]["suggested_basic_type"] == "Curry"
+    assert out[2]["basic_type_confidence"] == pytest.approx(0.58)
+    assert out[2]["generic_keywords_confidence"] == pytest.approx(0.58)
+    assert out[2]["region_confidence"] == pytest.approx(0.58)
 
     # SKU 3: Missing matcher row padded as 0.0 and promoted by classifier (0.72)
     assert out[3]["escalated"] is True
     assert out[3]["pipeline_source"] == "Classifier"
-    assert out[3]["suggested_bt"] == "Snacks"
+    assert out[3]["suggested_basic_type"] == "Snacks"
 
 
 def test_run_sku_audit_food_protein_prioritization_uses_real_code():
@@ -293,7 +300,7 @@ def test_run_sku_audit_food_protein_prioritization_uses_real_code():
         embedder=_make_embed_engine(n=1),
         classifier=None,
         raw_catalog=pd.DataFrame(
-            [{"Name": "Devilled Platter", "clean_text": "devilled platter", "Price": 1500.0}]
+            [{"name": "Devilled Platter", "clean_text": "devilled platter", "price": 1500.0}]
         ),
         exact_match_map={},
         token_sorted_map={},
@@ -340,13 +347,13 @@ def test_pipeline_reranking_stage_progress_and_eta():
             return pd.DataFrame(
                 [
                     {
-                        "Matched Catalog Name": "Exact Dish",
-                        "Final Score": 0.94,
-                        "Status": "High Confidence",
-                        "Logic Notes": "Exact match",
-                        "BasicType": "Rice",
-                        "GenericKeywords": "Rice",
-                        "Region": "Local",
+                        "matched_catalog_name": "Exact Dish",
+                        "score": 0.94,
+                        "status": "High Confidence",
+                        "logic_notes": "Exact match",
+                        "basic_type": "Rice",
+                        "generic_keywords": "Rice",
+                        "region": "Local",
                     }
                 ]
             )
@@ -377,29 +384,29 @@ def test_pipeline_reranking_stage_progress_and_eta():
     assert stages_by_pct[100.0] == "done"
 
 
-def test_resolve_bt_consensus_and_escalation_guards(monkeypatch):
-    from engine.preprocessing.weight_preprocessor import resolve_bt_consensus_indices
+def test_resolve_basic_type_consensus_and_escalation_guards(monkeypatch):
+    from engine.preprocessing.weight_preprocessor import resolve_basic_type_consensus_indices
 
     catalog = [
-        {"Name": "Butter Chicken", "basictype": "Burger"},
-        {"Name": "Butter Chicken", "basictype": "Masala Curry"},
-        {"Name": "Butter Chicken", "basictype": "Masala Curry"},
-        {"Name": "Butter Chicken", "basictype": "Masala Curry"},
+        {"name": "Butter Chicken", "basic_type": "Burger"},
+        {"name": "Butter Chicken", "basic_type": "Masala Curry"},
+        {"name": "Butter Chicken", "basic_type": "Masala Curry"},
+        {"name": "Butter Chicken", "basic_type": "Masala Curry"},
     ]
-    bts_lower = ["burger", "masala curry", "masala curry", "masala curry"]
-    # Majority-vote BasicType wins over index-0 outlier even if conf_bt is None or matches the 1-row outlier
-    assert resolve_bt_consensus_indices(
-        catalog, [0, 1, 2, 3], conf_bt=None, cat_bts_lower=bts_lower
+    basic_types_lower = ["burger", "masala curry", "masala curry", "masala curry"]
+    # Majority-vote Basic Type wins over index-0 outlier even if conf_basic_type is None or matches the 1-row outlier
+    assert resolve_basic_type_consensus_indices(
+        catalog, [0, 1, 2, 3], conf_basic_type=None, cat_basic_types_lower=basic_types_lower
     ) == [
         1,
         2,
         3,
     ]
-    assert resolve_bt_consensus_indices(
-        catalog, [0, 1, 2, 3], conf_bt="Burger", cat_bts_lower=bts_lower
+    assert resolve_basic_type_consensus_indices(
+        catalog, [0, 1, 2, 3], conf_basic_type="Burger", cat_basic_types_lower=basic_types_lower
     ) == [1, 2, 3]
 
-    # Escalation guard: empty classifier BT or confirmed Matcher BasicType Match must keep Matcher tags
+    # Escalation guard: empty classifier Basic Type or confirmed Matcher Basic Type Match must keep Matcher tags
     monkeypatch.setattr(config, "ENABLE_TEMPLATE_TAG_ENRICHMENT", False)
 
     class _TwoItemMatcher:
@@ -407,50 +414,50 @@ def test_resolve_bt_consensus_and_escalation_guards(monkeypatch):
             return pd.DataFrame(
                 [
                     {
-                        "Matched Catalog Name": "Chicken Kebab",
-                        "Final Score": 0.294,
-                        "Status": "Low / Rejected",
-                        "Logic Notes": "No BT filter",
-                        "BasicType": "Kebab",
-                        "GenericKeywords": "Kebab, Chicken",
-                        "Region": "Indian",
+                        "matched_catalog_name": "Chicken Kebab",
+                        "score": 0.294,
+                        "status": "Low / Rejected",
+                        "logic_notes": "No Basic Type filter",
+                        "basic_type": "Kebab",
+                        "generic_keywords": "Kebab, Chicken",
+                        "region": "Indian",
                     },
                     {
-                        "Matched Catalog Name": "Special Noodles",
-                        "Final Score": 0.57,
-                        "Status": "Medium Confidence",
-                        "Logic Notes": "BT-Filtered (Fried Noodles) | BasicType Match (Fried Noodles)",
-                        "BasicType": "Fried Noodles",
-                        "GenericKeywords": "Noodles",
-                        "Region": "Chinese",
+                        "matched_catalog_name": "Special Noodles",
+                        "score": 0.57,
+                        "status": "Medium Confidence",
+                        "logic_notes": "Basic Type Filtered (Fried Noodles) | Basic Type Match (Fried Noodles)",
+                        "basic_type": "Fried Noodles",
+                        "generic_keywords": "Noodles",
+                        "region": "Chinese",
                     },
                 ]
             )
 
     fake_clf_out = [
         {
-            "suggested_bt": "",
-            "bt_confidence": 0.453,
-            "bt_status": "LOW",
-            "suggested_gk": "",
-            "gk_confidence": 0.0,
-            "gk_status": "LOW",
+            "suggested_basic_type": "",
+            "basic_type_confidence": 0.453,
+            "basic_type_status": "LOW",
+            "suggested_generic_keywords": "",
+            "generic_keywords_confidence": 0.0,
+            "generic_keywords_status": "LOW",
             "suggested_region": "North Indian",
             "region_confidence": 0.294,
             "region_status": "LOW",
-            "reasoning": "Classifier: BT=''",
+            "reasoning": "Classifier: Basic Type=''",
         },
         {
-            "suggested_bt": "Burger",
-            "bt_confidence": 0.961,
-            "bt_status": "AUTO",
-            "suggested_gk": "Burger",
-            "gk_confidence": 0.0,
-            "gk_status": "LOW",
+            "suggested_basic_type": "Burger",
+            "basic_type_confidence": 0.961,
+            "basic_type_status": "AUTO",
+            "suggested_generic_keywords": "Burger",
+            "generic_keywords_confidence": 0.0,
+            "generic_keywords_status": "LOW",
             "suggested_region": "Western",
             "region_confidence": 1.0,
             "region_status": "AUTO",
-            "reasoning": "Classifier: BT='Burger'",
+            "reasoning": "Classifier: Basic Type='Burger'",
         },
     ]
 
@@ -481,14 +488,16 @@ def test_resolve_bt_consensus_and_escalation_guards(monkeypatch):
         )["results"]
 
     assert res[0]["pipeline_source"] == "Matcher"
-    assert res[0]["suggested_bt"] == "Kebab"
+    assert res[0]["suggested_basic_type"] == "Kebab"
     assert res[1]["pipeline_source"] == "Matcher"
-    assert res[1]["suggested_bt"] == "Fried Noodles"
+    assert res[1]["suggested_basic_type"] == "Fried Noodles"
 
 
-def test_pipeline_selective_gk_preservation_when_classifier_agrees_on_bt(monkeypatch):
-    """When Classifier wins escalation and predicts the same BasicType as Matcher's candidate,
-    preserve Matcher's curated catalog GKs while adopting Classifier's BT/Region confidence."""
+def test_pipeline_selective_generic_keywords_preservation_when_classifier_agrees_on_basic_type(
+    monkeypatch,
+):
+    """When Classifier wins escalation and predicts the same Basic Type as Matcher's candidate,
+    preserve Matcher's curated catalog Generic Keywords while adopting Classifier's Basic Type/Region confidence."""
     monkeypatch.setattr(config, "ENABLE_TEMPLATE_TAG_ENRICHMENT", False)
     skus = [
         {"name": "Seafood Fried Rice Special", "price": 1200.0},
@@ -498,22 +507,22 @@ def test_pipeline_selective_gk_preservation_when_classifier_agrees_on_bt(monkeyp
     match_rows = pd.DataFrame(
         [
             {
-                "Matched Catalog Name": "Seafood Fried Rice",
-                "Final Score": 0.55,
-                "Status": "Medium Confidence",
-                "Logic Notes": "Candidate match",
-                "BasicType": "Fried Rice",
-                "GenericKeywords": "Fried Rice, Seafood",
-                "Region": "Chinese",
+                "matched_catalog_name": "Seafood Fried Rice",
+                "score": 0.55,
+                "status": "Medium Confidence",
+                "logic_notes": "Candidate match",
+                "basic_type": "Fried Rice",
+                "generic_keywords": "Fried Rice, Seafood",
+                "region": "Chinese",
             },
             {
-                "Matched Catalog Name": "Spicy Noodles",
-                "Final Score": 0.40,
-                "Status": "Low / Rejected",
-                "Logic Notes": "Weak match",
-                "BasicType": "Noodles",
-                "GenericKeywords": "Noodles",
-                "Region": "Chinese",
+                "matched_catalog_name": "Spicy Noodles",
+                "score": 0.40,
+                "status": "Low / Rejected",
+                "logic_notes": "Weak match",
+                "basic_type": "Noodles",
+                "generic_keywords": "Noodles",
+                "region": "Chinese",
             },
         ]
     )
@@ -525,32 +534,28 @@ def test_pipeline_selective_gk_preservation_when_classifier_agrees_on_bt(monkeyp
     def _fake_tag_all_skus(sku_names, **_kwargs):
         return [
             {
-                "suggested_bt": "Fried Rice",
-                "bt_confidence": 0.92,
-                "bt_status": "AUTO",
-                "suggested_gk": "Fried Rice, Rice, Chinese Rice, Wok, Egg Fried Rice, Mixed Fried Rice",
-                "gk_confidence": 0.80,
-                "gk_status": "AUTO",
+                "suggested_basic_type": "Fried Rice",
+                "basic_type_confidence": 0.92,
+                "basic_type_status": "AUTO",
+                "suggested_generic_keywords": "Fried Rice, Rice, Chinese Rice, Wok, Egg Fried Rice, Mixed Fried Rice",
+                "generic_keywords_confidence": 0.80,
+                "generic_keywords_status": "AUTO",
                 "suggested_region": "Chinese",
                 "region_confidence": 0.95,
                 "region_status": "AUTO",
-                "model": "arcface",
-                "bt_model": "arcface",
-                "reasoning": "Classifier (arcface): BT='Fried Rice'",
+                "reasoning": "Classifier (arcface): Basic Type='Fried Rice'",
             },
             {
-                "suggested_bt": "Kottu",
-                "bt_confidence": 0.91,
-                "bt_status": "AUTO",
-                "suggested_gk": "Kottu, Street Food",
-                "gk_confidence": 0.85,
-                "gk_status": "AUTO",
+                "suggested_basic_type": "Kottu",
+                "basic_type_confidence": 0.91,
+                "basic_type_status": "AUTO",
+                "suggested_generic_keywords": "Kottu, Street Food",
+                "generic_keywords_confidence": 0.85,
+                "generic_keywords_status": "AUTO",
                 "suggested_region": "Sri Lankan",
                 "region_confidence": 0.90,
                 "region_status": "AUTO",
-                "model": "arcface",
-                "bt_model": "arcface",
-                "reasoning": "Classifier (arcface): BT='Kottu'",
+                "reasoning": "Classifier (arcface): Basic Type='Kottu'",
             },
         ]
 
@@ -573,12 +578,12 @@ def test_pipeline_selective_gk_preservation_when_classifier_agrees_on_bt(monkeyp
     ):
         out = process_request(task="pipeline", domain="food", skus=skus)["results"]
 
-    # SKU 0: Classifier won escalation AND predicted same BT ("Fried Rice") -> keeps Matcher's curated GKs
+    # SKU 0: Classifier won escalation AND predicted same Basic Type ("Fried Rice") -> keeps Matcher's curated Generic Keywords
     assert out[0]["pipeline_source"] == "Classifier"
-    assert out[0]["suggested_bt"] == "Fried Rice"
-    assert out[0]["suggested_gk"] == "Fried Rice, Seafood"
+    assert out[0]["suggested_basic_type"] == "Fried Rice"
+    assert out[0]["suggested_generic_keywords"] == "Fried Rice, Seafood"
 
-    # SKU 1: Classifier won escalation AND changed BT ("Noodles" -> "Kottu") -> uses Classifier's GKs
+    # SKU 1: Classifier won escalation AND changed Basic Type ("Noodles" -> "Kottu") -> uses Classifier's Generic Keywords
     assert out[1]["pipeline_source"] == "Classifier"
-    assert out[1]["suggested_bt"] == "Kottu"
-    assert out[1]["suggested_gk"] == "Kottu, Street Food"
+    assert out[1]["suggested_basic_type"] == "Kottu"
+    assert out[1]["suggested_generic_keywords"] == "Kottu, Street Food"

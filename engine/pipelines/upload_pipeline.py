@@ -220,9 +220,7 @@ def process_upload(skus, outlet_id, job_id, progress_callback, is_cancelled, has
                 results.append(
                     {
                         "status": "High (Uploaded)",
-                        "sku_name": sku.get(
-                            "Name", sku.get("sku_name", sku.get("name", "Unknown"))
-                        ),
+                        "sku_name": sku.get("Name") or "Unknown",
                     }
                 )
 

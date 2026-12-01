@@ -42,9 +42,9 @@ export function useCatalogSearch({ dataset, domain, filters, page, pageSize, sor
           max_price: debouncedFilters.priceMax ? Number(debouncedFilters.priceMax) : undefined,
           region: debouncedFilters.region || undefined,
           category: debouncedFilters.category || undefined,
-          gk_contains: debouncedFilters.gkContains || undefined,
+          generic_keywords_contains: debouncedFilters.genericKeywordsContains || undefined,
           brand: debouncedFilters.brandFilter || undefined,
-          basictype: debouncedFilters.btFilter || undefined,
+          basic_type: debouncedFilters.basicTypeFilter || undefined,
         }),
       });
     },

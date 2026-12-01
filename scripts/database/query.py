@@ -4,7 +4,7 @@ query.py - Query & export tool for the sku-matchops PostgreSQL database (uses DA
 
 Features:
   1. Job Summary: Sheet Name, Total SKUs, High Conf SKUs, Match Rate, etc.
-  2. SKU Details: Sku name, matched catalog, confidences, categories, keywords, BT, source.
+  2. SKU Details: Sku name, matched catalog, confidences, categories, keywords, Basic Type, source.
   3. Table Explorer: Query any table with custom columns, filters (WHERE), sorting, limits.
   4. Raw SQL: Run any custom SELECT query directly from CLI or interactive prompt.
   5. Schema Inspector: View all tables, column definitions, and row counts.
@@ -95,18 +95,18 @@ def format_conf(val):
         return val
 
 
-def parse_generic_keywords(gk_val) -> str:
-    if not gk_val:
+def parse_generic_keywords(raw_value) -> str:
+    if not raw_value:
         return ""
-    if isinstance(gk_val, list):
-        return ", ".join(str(x) for x in gk_val if str(x).strip())
+    if isinstance(raw_value, list):
+        return ", ".join(str(x) for x in raw_value if str(x).strip())
     try:
-        parsed = json.loads(gk_val)
+        parsed = json.loads(raw_value)
         if isinstance(parsed, list):
             return ", ".join(str(x) for x in parsed if str(x).strip())
         return str(parsed)
     except Exception:
-        return str(gk_val).strip()
+        return str(raw_value).strip()
 
 
 def print_table(headers: list, rows: list, max_col_width: int = 50, max_rows: int = 100):
@@ -362,11 +362,11 @@ def query_job_skus(conn: Connection, job_id: str) -> list:
         matched_catalog_name,
         match_score,
         confidence,
-        bt_confidence,
+        basic_type_confidence,
         category,
         region,
-        gk_json,
-        bt,
+        generic_keywords,
+        basic_type,
         match_source
     FROM processed_skus
     WHERE batch_id = :job_id
@@ -381,17 +381,17 @@ def query_job_skus(conn: Connection, job_id: str) -> list:
         source_lower = raw_source.lower()
         score = r["match_score"]
         conf = r["confidence"]
-        bt_conf = r["bt_confidence"]
+        basic_type_conf = r["basic_type_confidence"]
 
         if "matcher" in source_lower:
             matcher_conf = score if score is not None else conf
             classifier_conf = ""
         elif "classifier" in source_lower:
-            classifier_conf = conf if conf is not None else bt_conf
+            classifier_conf = conf if conf is not None else basic_type_conf
             matcher_conf = score if (score is not None and r["matched_catalog_name"]) else ""
         else:
             matcher_conf = score if score is not None else ""
-            classifier_conf = conf if conf is not None else bt_conf
+            classifier_conf = conf if conf is not None else basic_type_conf
 
         category_val = r["category"] if r["category"] else (r["region"] or "")
 
@@ -402,8 +402,8 @@ def query_job_skus(conn: Connection, job_id: str) -> list:
                 "matcher confidence": format_conf(matcher_conf),
                 "classifier confidence": format_conf(classifier_conf),
                 "categories": category_val,
-                "generic keywords": parse_generic_keywords(r["gk_json"]),
-                "basic type": r["bt"] or "",
+                "generic keywords": parse_generic_keywords(r["generic_keywords"]),
+                "basic type": r["basic_type"] or "",
                 "source (matcher or classifier)": raw_source,
             }
         )

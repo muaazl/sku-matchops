@@ -98,17 +98,19 @@ _REGION_DESCRIPTIONS: dict[str, str] = {
 def build_taxonomy_descriptions(
     domain: str,
     dicts: dict[str, list[str]],
-    bt_gk_map: dict[str, list[str]] | None = None,
-    bt_third_tag_map: dict[str, str] | None = None,
+    basic_type_generic_keywords_map: dict[str, list[str]] | None = None,
+    basic_type_third_tag_map: dict[str, str] | None = None,
 ) -> dict[str, dict]:
-    """Builds semantic descriptions and overrides for BasicType and Third-Tag classes."""
-    bt_descriptions: dict[str, str] = {}
-    for bt in dicts.get("bt", []):
-        if bt_gk_map:
-            keywords = bt_gk_map.get(bt, [])[:8]
-            bt_descriptions[bt] = f"{bt}: {', '.join(keywords)}" if keywords else bt
+    """Builds semantic descriptions and overrides for Basic Type and Third-Tag classes."""
+    basic_type_descriptions: dict[str, str] = {}
+    for basic_type in dicts.get("basic_type", []):
+        if basic_type_generic_keywords_map:
+            keywords = basic_type_generic_keywords_map.get(basic_type, [])[:8]
+            basic_type_descriptions[basic_type] = (
+                f"{basic_type}: {', '.join(keywords)}" if keywords else basic_type
+            )
         else:
-            bt_descriptions[bt] = bt
+            basic_type_descriptions[basic_type] = basic_type
 
     third_tag_descriptions: dict[str, str] = {}
     third_tag_key = "region" if domain == "food" else "category"
@@ -117,11 +119,11 @@ def build_taxonomy_descriptions(
             third_tag_descriptions[label] = _REGION_DESCRIPTIONS.get(label, label)
 
     return {
-        "bt_descriptions": bt_descriptions,
+        "basic_type_descriptions": basic_type_descriptions,
         "third_tag_descriptions": third_tag_descriptions,
-        "third_tag_overrides": bt_third_tag_map or {},
-        "bt_to_gk_umbrella": {},
-        "bt_gk_map": bt_gk_map or {},
+        "third_tag_overrides": basic_type_third_tag_map or {},
+        "basic_type_to_generic_keywords_umbrella": {},
+        "basic_type_generic_keywords_map": basic_type_generic_keywords_map or {},
     }
 
 
@@ -137,84 +139,74 @@ def find_matching_column(df: pd.DataFrame, candidates: list[str]) -> str | None:
     return None
 
 
-def build_bt_third_tag_map(cat_df: pd.DataFrame, domain: str) -> dict[str, str]:
+def _extract_clean_tag_columns(cat_df: pd.DataFrame, *cols: str) -> pd.DataFrame:
+    """Extracts selected tag columns with nulls normalized to empty strings."""
+    return cat_df[list(cols)].astype("string").fillna("").astype(str)
+
+
+def build_basic_type_third_tag_map(cat_df: pd.DataFrame, domain: str) -> dict[str, str]:
     """Mines the catalog to discover the most frequent Region/Category for each Basic Type."""
     if cat_df.empty:
         return {}
 
-    bt_col = find_matching_column(cat_df, ["basictype", "BasicType", "basic_type", "BT"])
-    if not bt_col:
+    basic_type_col = "basic_type" if "basic_type" in cat_df.columns else None
+    if not basic_type_col:
         return {}
 
     target_name = get_third_tag_col(domain)
-    target_col = find_matching_column(
-        cat_df,
-        [
-            target_name,
-            "region",
-            "Region",
-            "category",
-            "Categories",
-            "Categories / generic keywords",
-        ],
-    )
+    target_col = target_name if target_name in cat_df.columns else None
     if not target_col:
         return {}
 
     try:
-        df = cat_df.fillna("")
-        df = df[
-            (df[bt_col].astype(str).str.strip() != "")
-            & (df[target_col].astype(str).str.strip() != "")
-        ].copy()
+        df = _extract_clean_tag_columns(cat_df, basic_type_col, target_col)
+        df = df[(df[basic_type_col].str.strip() != "") & (df[target_col].str.strip() != "")].copy()
 
-        bt_map: dict[str, str] = {}
-        for bt, group in df.groupby(bt_col):
-            bt_clean = str(bt).strip()
-            if not bt_clean:
+        basic_type_map: dict[str, str] = {}
+        for basic_type, group in df.groupby(basic_type_col):
+            basic_type_clean = str(basic_type).strip()
+            if not basic_type_clean:
                 continue
             most_common = str(group[target_col].value_counts().idxmax()).strip()
             if most_common:
-                bt_map[bt_clean] = most_common
+                basic_type_map[basic_type_clean] = most_common
 
         logger.info(
-            f"[TAXONOMY] Mined {len(bt_map)} BT->{target_col.capitalize()} overrides from catalog."
+            f"[TAXONOMY] Mined {len(basic_type_map)} basic_type->{target_col.capitalize()} overrides from catalog."
         )
-        return bt_map
+        return basic_type_map
     except Exception as e:
-        logger.error(f"build_bt_third_tag_map failed: {e}")
+        logger.error(f"build_basic_type_third_tag_map failed: {e}")
         return {}
 
 
-def build_umbrella_gk_map(
+def build_umbrella_generic_keywords_map(
     cat_df: pd.DataFrame, threshold: float = UMBRELLA_MINING_THRESHOLD
 ) -> dict[str, list[str]]:
-    """Mines the catalog to discover GK tags that reliably co-occur with specific BTs."""
+    """Mines the catalog to discover generic_keywords tags that reliably co-occur with specific basic_types."""
     if cat_df.empty:
         return {}
 
-    bt_col = find_matching_column(cat_df, ["basictype", "BasicType", "basic_type", "BT"])
-    gk_col = find_matching_column(
-        cat_df, ["Generic keywords", "GenericKeywords", "generic_keywords", "GK"]
-    )
-    if not bt_col or not gk_col:
+    basic_type_col = "basic_type" if "basic_type" in cat_df.columns else None
+    generic_keywords_col = "generic_keywords" if "generic_keywords" in cat_df.columns else None
+    if not basic_type_col or not generic_keywords_col:
         return {}
 
     try:
-        df = cat_df.fillna("")
+        df = _extract_clean_tag_columns(cat_df, basic_type_col, generic_keywords_col)
         df = df[
-            (df[bt_col].astype(str).str.strip() != "") & (df[gk_col].astype(str).str.strip() != "")
+            (df[basic_type_col].str.strip() != "") & (df[generic_keywords_col].str.strip() != "")
         ].copy()
 
         umbrella: dict[str, list[str]] = {}
-        for bt, group in df.groupby(bt_col):
-            bt_clean = str(bt).strip()
+        for basic_type, group in df.groupby(basic_type_col):
+            basic_type_clean = str(basic_type).strip()
             n = len(group)
             if n < 5:
                 continue
 
             tag_counts: Counter[str] = Counter()
-            for tags_str in group[gk_col]:
+            for tags_str in group[generic_keywords_col]:
                 for tag in str(tags_str).split(","):
                     tag_clean = tag.strip()
                     if tag_clean:
@@ -223,81 +215,81 @@ def build_umbrella_gk_map(
             common = [tag for tag, cnt in tag_counts.items() if cnt / n >= threshold]
             common.sort(key=lambda t: -tag_counts[t])
             if common:
-                umbrella[bt_clean] = common
+                umbrella[basic_type_clean] = common
 
         logger.info(f"[TAXONOMY] Mined {len(umbrella)} umbrella mappings from {len(df)} rows.")
         return umbrella
     except Exception as e:
-        logger.error(f"build_umbrella_gk_map failed: {e}")
+        logger.error(f"build_umbrella_generic_keywords_map failed: {e}")
         return {}
 
 
-def check_conflicting_dish_tag(tag: str, bt: str) -> bool:
-    """Returns True if `tag` represents a conflicting primary dish type for `bt`."""
+def check_conflicting_dish_tag(tag: str, basic_type: str) -> bool:
+    """Returns True if `tag` represents a conflicting primary dish type for `basic_type`."""
     tag_lower = str(tag or "").lower().strip()
-    bt_lower = str(bt or "").lower().strip()
-    if not bt_lower or not tag_lower:
+    basic_type_lower = str(basic_type or "").lower().strip()
+    if not basic_type_lower or not tag_lower:
         return False
-    if tag_lower == bt_lower or tag_lower.endswith(bt_lower):
+    if tag_lower == basic_type_lower or tag_lower.endswith(basic_type_lower):
         return False
 
     curr_dish = None
     for dish in PRIMARY_DISH_TYPES:
-        if bt_lower == dish or bt_lower.endswith(dish):
+        if basic_type_lower == dish or basic_type_lower.endswith(dish):
             curr_dish = dish
             break
     if not curr_dish:
         return False
 
     for other_dish in PRIMARY_DISH_TYPES:
-        if other_dish != curr_dish and not bt_lower.endswith(other_dish):
+        if other_dish != curr_dish and not basic_type_lower.endswith(other_dish):
             if tag_lower == other_dish or tag_lower.endswith(" " + other_dish):
                 return True
     return False
 
 
-def augment_bt_gk_map(
-    cat_df: pd.DataFrame, bt_gk_map: dict[str, list[str]], gk_dict_list: list[str]
+def augment_basic_type_generic_keywords_map(
+    cat_df: pd.DataFrame,
+    basic_type_generic_keywords_map: dict[str, list[str]],
+    generic_keywords_dict_list: list[str],
 ) -> dict[str, list[str]]:
-    """Augments the BT->GK map using catalog co-occurrences, filtering conflicting dish types."""
+    """Augments the basic_type->generic_keywords map using catalog co-occurrences, filtering conflicting dish types."""
     if cat_df.empty:
-        return bt_gk_map
+        return basic_type_generic_keywords_map
 
-    bt_col = find_matching_column(cat_df, ["basictype", "BasicType", "basic_type", "BT"])
-    gk_col = find_matching_column(
-        cat_df, ["Generic keywords", "GenericKeywords", "generic_keywords", "GK"]
-    )
-    if not bt_col or not gk_col:
-        return bt_gk_map
+    basic_type_col = "basic_type" if "basic_type" in cat_df.columns else None
+    generic_keywords_col = "generic_keywords" if "generic_keywords" in cat_df.columns else None
+    if not basic_type_col or not generic_keywords_col:
+        return basic_type_generic_keywords_map
 
-    gk_set = {k.strip().lower(): k.strip() for k in gk_dict_list}
-    augmented = {k: list(v) for k, v in bt_gk_map.items()}
+    generic_keywords_set = {k.strip().lower(): k.strip() for k in generic_keywords_dict_list}
+    augmented = {k: list(v) for k, v in basic_type_generic_keywords_map.items()}
 
     try:
-        df = cat_df.fillna("")
-        for bt, group in df.groupby(bt_col):
-            bt_stripped = str(bt).strip()
-            if not bt_stripped:
+        df = _extract_clean_tag_columns(cat_df, basic_type_col, generic_keywords_col)
+        for basic_type, group in df.groupby(basic_type_col):
+            basic_type_stripped = str(basic_type).strip()
+            if not basic_type_stripped:
                 continue
 
-            bt_lower = bt_stripped.lower()
-            current_kws_lower = {kw.lower() for kw in augmented.get(bt_stripped, [])}
-            current_list = augmented.setdefault(bt_stripped, [])
+            basic_type_lower = basic_type_stripped.lower()
+            current_kws_lower = {kw.lower() for kw in augmented.get(basic_type_stripped, [])}
+            current_list = augmented.setdefault(basic_type_stripped, [])
 
-            for tags_str in group[gk_col]:
+            for tags_str in group[generic_keywords_col]:
                 for tag in str(tags_str).split(","):
                     tag_stripped = tag.strip()
                     if not tag_stripped:
                         continue
                     tag_lower = tag_stripped.lower()
-                    if check_conflicting_dish_tag(tag_lower, bt_lower):
+                    if check_conflicting_dish_tag(tag_lower, basic_type_lower):
                         continue
-                    if tag_lower in gk_set and tag_lower not in current_kws_lower:
-                        current_list.append(gk_set[tag_lower])
+                    if tag_lower in generic_keywords_set and tag_lower not in current_kws_lower:
+                        current_list.append(generic_keywords_set[tag_lower])
                         current_kws_lower.add(tag_lower)
 
-        logger.info("[TAXONOMY] Augmented BT->GK map with catalog co-occurrences.")
+        logger.info("[TAXONOMY] Augmented basic_type->generic_keywords map with catalog co-occurrences.")
     except Exception as e:
-        logger.error(f"augment_bt_gk_map failed: {e}")
+        logger.error(f"augment_basic_type_generic_keywords_map failed: {e}")
 
     return augmented

@@ -41,18 +41,13 @@ class EntityAliasIndex:
         if df is None or df.empty:
             return
 
-        cols = list(df.columns)
-        name_col = (
-            "Brand Name"
-            if "Brand Name" in cols
-            else ("Flavor Name" if "Flavor Name" in cols else None)
-        )
-        names = df[name_col].tolist() if name_col else [""] * len(df)
-        aliases_list = df["Aliases"].tolist() if "Aliases" in cols else [""] * len(df)
-        is_weaks = df["Is_Weak"].tolist() if "Is_Weak" in cols else [""] * len(df)
-        is_meats = df["Is_Meat"].tolist() if "Is_Meat" in cols else [""] * len(df)
-        is_vegs = df["Is_Vegetable"].tolist() if "Is_Vegetable" in cols else [""] * len(df)
-        is_seafoods = df["Is_Seafood"].tolist() if "Is_Seafood" in cols else [""] * len(df)
+        cols = set(df.columns)
+        names = df["name"].tolist() if "name" in cols else [""] * len(df)
+        aliases_list = df["aliases"].tolist() if "aliases" in cols else [""] * len(df)
+        is_weaks = df["is_weak"].tolist() if "is_weak" in cols else [""] * len(df)
+        is_meats = df["is_meat"].tolist() if "is_meat" in cols else [""] * len(df)
+        is_vegs = df["is_vegetable"].tolist() if "is_vegetable" in cols else [""] * len(df)
+        is_seafoods = df["is_seafood"].tolist() if "is_seafood" in cols else [""] * len(df)
 
         for raw_name, raw_alias, raw_weak, raw_meat, raw_veg, raw_seafood in zip(
             names, aliases_list, is_weaks, is_meats, is_vegs, is_seafoods

@@ -31,8 +31,8 @@ def _rows(job_id: str, n: int, rule_version: str = "rv1", confidence: float = 0.
             "rule_version": rule_version,
             "sku_name": f"SKU {i}",
             "domain": "market",
-            "bt": "Butter",
-            "gk_json": "[]",
+            "basic_type": "Butter",
+            "generic_keywords": "[]",
             "confidence": confidence,
             "match_source": "matcher",
         }
@@ -73,7 +73,7 @@ def test_schema_created_with_lookup_indexes_and_idempotency_key(pg):
         "catalog_items",
         "brand_flavors",
         "classifier_dictionaries",
-        "bt_gk_map",
+        "basic_type_generic_keywords_map",
     } <= tables
 
     uniques = {u["name"]: u["column_names"] for u in insp.get_unique_constraints("processed_skus")}
@@ -160,10 +160,10 @@ def test_engine_job_completion_is_idempotent_on_retry(pg, job_id):
         )
     results = [
         {
-            "suggested_bt": "Butter",
-            "suggested_gk": "Dairy, Butter",
+            "suggested_basic_type": "Butter",
+            "suggested_generic_keywords": "Dairy, Butter",
             "score": 0.92,
-            "bt_confidence": 0.9,
+            "basic_type_confidence": 0.9,
         }
         for _ in skus
     ]
@@ -202,7 +202,7 @@ def test_engine_job_completion_is_idempotent_on_retry(pg, job_id):
     assert job["completed_items"] == 1100
     assert sample["sku_name"] == "Item 7"
     assert sample["input_price"] is None  # blank price from the sheet stored as NULL
-    assert json.loads(sample["gk_json"]) == ["Dairy", "Butter"]
+    assert json.loads(sample["generic_keywords"]) == ["Dairy", "Butter"]
 
 
 def test_record_job_completion_does_not_overwrite_cancelled_job(pg, job_id):
@@ -220,7 +220,13 @@ def test_record_job_completion_does_not_overwrite_cancelled_job(pg, job_id):
         job_id=job_id,
         domain="market",
         task="pipeline",
-        results=[{"suggested_bt": "Butter", "suggested_gk": "Dairy", "score": 0.95}],
+        results=[
+            {
+                "suggested_basic_type": "Butter",
+                "suggested_generic_keywords": "Dairy",
+                "score": 0.95,
+            }
+        ],
         rule_version="rv1",
         duration_minutes=0.2,
         high_conf=1,

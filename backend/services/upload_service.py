@@ -1,14 +1,16 @@
-"""Outlet portal upload dispatch and host-managed Playwright progress state transitions."""
+"""Outlet portal upload dispatch without database or frontend audit persistence."""
 
-import json
+import logging
+import uuid
 from typing import Any
 
 from backend.core import config
-from backend.core.exceptions import ResourceNotFoundError, ServiceValidationError
+from backend.core.exceptions import ServiceValidationError
 from backend.core.observability import get_trace_id
-from backend.repositories import job_progress_repository, job_repository
 from backend.schemas.upload_schema import UploadJobStateUpdate, UploadRequest
-from backend.services import engine_gateway_service, job_callback_service, job_service
+from backend.services import engine_gateway_service, job_service
+
+logger = logging.getLogger("matchops.services.upload")
 
 ALLOWED_UPLOAD_COLUMNS = (
     "Name",
@@ -61,86 +63,21 @@ def dispatch_upload_payload(job_id: str, request: UploadRequest, task: str) -> d
 
 
 def dispatch_upload(request: UploadRequest) -> dict[str, Any]:
-    """Validates and registers an upload job, dispatching remotely unless host_managed."""
+    """Validates and dispatches an upload job ephemerally without DB persistence."""
     if not request.skus:
         raise ServiceValidationError("'skus' list is empty.")
 
-    dispatch_fn = (
-        (lambda _job_id: None)
-        if request.host_managed
-        else lambda job_id: dispatch_upload_payload(job_id=job_id, request=request, task="upload")
+    job_id = f"upload-{uuid.uuid4().hex[:12]}"
+    logger.info(
+        f"[UPLOAD {job_id}] Accepted {len(request.skus)} SKUs for {request.outlet_id_or_name} "
+        "(ephemeral, no DB logging)"
     )
-    return job_service.register_and_dispatch_job(
-        job_type="upload",
-        domain=request.domain or "market",
-        total_items=len(request.skus),
-        input_skus_json=json.dumps(request.skus),
-        sheet_name=request.sheet_name,
-        target_sheet=request.outlet_id_or_name,
-        dispatch_fn=dispatch_fn,
-    )
+    if not request.host_managed:
+        dispatch_upload_payload(job_id=job_id, request=request, task="upload")
+
+    return {"job_id": job_id, "status": "queued", "total_skus": len(request.skus)}
 
 
-def update_host_upload_state(job_id: str, body: UploadJobStateUpdate) -> dict[str, Any]:
-    """Transitions progress or terminal status for a host-executed Playwright upload job."""
-    if body.status == "running":
-        row = job_repository.activate_job_if_queued(job_id, body.stage)
-    else:
-        row = job_repository.fetch_job_status_and_inputs(job_id)
-
-    if not row:
-        raise ResourceNotFoundError("Job not found")
-
-    cancel_requested = bool(row["cancel_requested"]) or row["status"] == "cancelled"
-
-    if body.status == "running":
-        if cancel_requested or row["status"] in ("completed", "failed", "cancelled"):
-            return {"status": row["status"], "cancel_requested": cancel_requested}
-
-        pct = float(body.progress_pct or 0.0)
-        job_progress_repository.set_job_progress(job_id, pct=pct, stage=body.stage)
-        job_progress_repository.publish_job_event(
-            {
-                "id": job_id,
-                "status": "running",
-                "current_stage": body.stage,
-                "progress_pct": pct,
-                "eta_seconds": None,
-            }
-        )
-        return {"status": "running", "cancel_requested": False}
-
-    if body.status == "completed":
-        input_skus = json.loads(row["input_skus_json"]) if row["input_skus_json"] else []
-        results = [
-            {
-                "status": "High (Uploaded)",
-                "sku_name": s.get("Name", s.get("sku_name", s.get("name", "Unknown"))),
-            }
-            for s in input_skus
-        ]
-        total = len(results)
-        match_rate = 100.0 if total else 0.0
-        job_callback_service.record_job_completion(
-            job_id=job_id,
-            domain=row["domain"] or "food",
-            task="upload",
-            results=results,
-            rule_version="",
-            duration_minutes=float(body.duration_minutes),
-            high_conf=total,
-            med_conf=0,
-            low_conf=0,
-            match_rate=match_rate,
-        )
-        return {"status": "completed", "cancel_requested": False}
-
-    is_cancelled = body.status == "cancelled"
-    err_msg = body.error_message or ("Job cancelled" if is_cancelled else "Upload failed")
-    job_callback_service.record_job_failure(
-        job_id=job_id,
-        error_message=err_msg,
-        duration_minutes=float(body.duration_minutes),
-        is_cancelled=is_cancelled,
-    )
-    return {"status": body.status, "cancel_requested": is_cancelled}
+def update_host_upload_state(_job_id: str, body: UploadJobStateUpdate) -> dict[str, Any]:
+    """Acknowledges host upload state updates without persisting to DB or broadcasting SSE."""
+    return {"status": body.status, "cancel_requested": body.status == "cancelled"}

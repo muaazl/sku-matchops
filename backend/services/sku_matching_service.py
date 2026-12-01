@@ -35,17 +35,17 @@ def suggest_sku_tags(
     *,
     sku_name: str,
     domain: str,
-    current_bt: str = "",
-    exclude_bt: str = "",
-    exclude_gk: str = "",
+    current_basic_type: str = "",
+    exclude_basic_type: str = "",
+    exclude_generic_keywords: str = "",
 ) -> dict[str, Any]:
     """Requests template-aware tag suggestions via the ML Engine gRPC gateway."""
     return engine_gateway_service.suggest_tags(
         sku_name=sku_name,
         domain=domain,
-        current_bt=current_bt,
-        exclude_bt=exclude_bt,
-        exclude_gk=exclude_gk,
+        current_basic_type=current_basic_type,
+        exclude_basic_type=exclude_basic_type,
+        exclude_generic_keywords=exclude_generic_keywords,
     )
 
 
