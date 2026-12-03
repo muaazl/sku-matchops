@@ -109,6 +109,12 @@ def evaluate_rule_conditions(rule_dict: dict[str, Any], record: dict[str, Any]) 
     return all(group_results) if logic == "AND" else any(group_results)
 
 
+def _extract_keywords_list(raw_generic_keywords: Any) -> list[str]:
+    if isinstance(raw_generic_keywords, list):
+        return list(raw_generic_keywords)
+    return [g.strip() for g in str(raw_generic_keywords or "").split(",") if g.strip()]
+
+
 def apply_rule_actions(rule_dict: dict[str, Any], record: dict[str, Any]) -> list[str]:
     """Mutates `record` in place according to `rule_dict` actions and returns change descriptions."""
     changes = []
@@ -121,23 +127,13 @@ def apply_rule_actions(rule_dict: dict[str, Any], record: dict[str, Any]) -> lis
                     record["basic_type"] = val
                     changes.append(f"Basic Type changed to '{val}'")
             elif atype == "add_generic_keyword":
-                raw_generic_keywords = record.get("generic_keywords")
-                generic_keywords_list = (
-                    list(raw_generic_keywords)
-                    if isinstance(raw_generic_keywords, list)
-                    else [g.strip() for g in str(raw_generic_keywords or "").split(",") if g.strip()]
-                )
+                generic_keywords_list = _extract_keywords_list(record.get("generic_keywords"))
                 if val not in generic_keywords_list:
                     generic_keywords_list.append(val)
                     record["generic_keywords"] = generic_keywords_list
                     changes.append(f"Added Generic Keyword '{val}'")
             elif atype == "remove_generic_keyword":
-                raw_generic_keywords = record.get("generic_keywords")
-                generic_keywords_list = (
-                    list(raw_generic_keywords)
-                    if isinstance(raw_generic_keywords, list)
-                    else [g.strip() for g in str(raw_generic_keywords or "").split(",") if g.strip()]
-                )
+                generic_keywords_list = _extract_keywords_list(record.get("generic_keywords"))
                 if val in generic_keywords_list:
                     generic_keywords_list.remove(val)
                     record["generic_keywords"] = generic_keywords_list

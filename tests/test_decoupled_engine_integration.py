@@ -746,8 +746,7 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
     def test_grpc_run_single_and_classify_omit_model_fields(self):
         from unittest.mock import MagicMock
 
-        from backend.grpc.callback_servicer import _proto_result_to_dict
-        from backend.grpc.engine_grpc_client import _pipeline_item_to_dict
+        from backend.grpc.grpc_utils import pipeline_result_to_dict
         from engine.grpc.inference_servicer import EngineInferenceServicer
 
         servicer = EngineInferenceServicer()
@@ -796,8 +795,8 @@ class TestDecoupledEngineIntegration(unittest.TestCase):
 
         self.assertEqual(len(single_resp.results), 1)
         self.assertEqual(len(classify_resp.results), 1)
-        pipeline_dict = _pipeline_item_to_dict(single_resp.results[0])
-        callback_dict = _proto_result_to_dict(single_resp.results[0])
+        pipeline_dict = pipeline_result_to_dict(single_resp.results[0])
+        callback_dict = pipeline_result_to_dict(single_resp.results[0])
         self.assertEqual(pipeline_dict["suggested_basic_type"], "Burger")
         self.assertEqual(callback_dict["suggested_basic_type"], "Burger")
         self.assertNotIn("model", pipeline_dict)

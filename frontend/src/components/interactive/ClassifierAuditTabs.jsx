@@ -27,6 +27,59 @@ import { JsonBlock } from '../common/JsonBlock';
 import RulesAppliedList from '../common/RulesAppliedList';
 import { StageNlpSummary } from './StageNlpSummary';
 
+function CandidateScoreCard({ title, chosenLabel, confidence, status, source, candidates, labelKey }) {
+  return (
+    <Card variant="outlined">
+      <CardHeader title={title} titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }} />
+      <CardContent>
+        <ConfidenceBar
+          label={`Chosen: ${chosenLabel || '(None)'}`}
+          value={confidence || 0}
+          status={status}
+          source={source}
+          colorize={false}
+        />
+        <Divider sx={{ my: 2 }} />
+        <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
+          Candidate Scores:
+        </Typography>
+        <Stack spacing={1}>
+          {(candidates || []).map((cand) => {
+            const name = cand[labelKey];
+            const pct = Math.round(cand.score * 100);
+            return (
+              <Box key={name} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
+                  <Typography variant="body2">{name}</Typography>
+                  <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {pct}%
+                  </Typography>
+                </Box>
+                <LinearProgress
+                  variant="determinate"
+                  value={cand.score * 100}
+                  aria-label={`${name} score ${pct}%`}
+                  sx={{ height: 4, borderRadius: 2 }}
+                />
+              </Box>
+            );
+          })}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+CandidateScoreCard.propTypes = {
+  title: PropTypes.string.isRequired,
+  chosenLabel: PropTypes.string,
+  confidence: PropTypes.number,
+  status: PropTypes.string,
+  source: PropTypes.string,
+  candidates: PropTypes.array,
+  labelKey: PropTypes.string.isRequired,
+};
+
 export function ClassifierAuditTabs({ auditTrace, activeTab }) {
   const [keywordSearch, setKeywordSearch] = useState('');
 
@@ -179,83 +232,27 @@ export function ClassifierAuditTabs({ auditTrace, activeTab }) {
     return (
       <Grid container spacing={3}>
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined">
-            <CardHeader
-              title="Basic Type Candidates"
-              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
-            />
-            <CardContent>
-              <ConfidenceBar
-                label={`Chosen: ${auditTrace.stage2_basic_type_classification?.predicted_basic_type || '(None)'}`}
-                value={auditTrace.stage2_basic_type_classification?.confidence || 0}
-                status={auditTrace.stage2_basic_type_classification?.status}
-                source={auditTrace.stage2_basic_type_classification?.source}
-                colorize={false}
-              />
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-                Candidate Basic Types:
-              </Typography>
-              <Stack spacing={1}>
-                {(auditTrace.stage2_basic_type_classification?.top_candidates || []).map((cand) => (
-                  <Box key={cand.basic_type} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
-                      <Typography variant="body2">{cand.basic_type}</Typography>
-                      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {Math.round(cand.score * 100)}%
-                      </Typography>
-                    </Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={cand.score * 100}
-                      aria-label={`${cand.basic_type} score ${Math.round(cand.score * 100)}%`}
-                      sx={{ height: 4, borderRadius: 2 }}
-                    />
-                  </Box>
-                ))}
-              </Stack>
-            </CardContent>
-          </Card>
+          <CandidateScoreCard
+            title="Basic Type Candidates"
+            chosenLabel={auditTrace.stage2_basic_type_classification?.predicted_basic_type}
+            confidence={auditTrace.stage2_basic_type_classification?.confidence}
+            status={auditTrace.stage2_basic_type_classification?.status}
+            source={auditTrace.stage2_basic_type_classification?.source}
+            candidates={auditTrace.stage2_basic_type_classification?.top_candidates}
+            labelKey="basic_type"
+          />
         </Grid>
 
         <Grid size={{ xs: 12, md: 6 }}>
-          <Card variant="outlined">
-            <CardHeader
-              title={`${auditTrace.stage4_third_tag_classification?.tag_label || 'Category'} Candidates`}
-              titleTypographyProps={{ variant: 'subtitle1', fontWeight: 600 }}
-            />
-            <CardContent>
-              <ConfidenceBar
-                label={`Chosen: ${auditTrace.stage4_third_tag_classification?.suggested_tag || '(None)'}`}
-                value={auditTrace.stage4_third_tag_classification?.confidence || 0}
-                status={auditTrace.stage4_third_tag_classification?.status}
-                source={auditTrace.stage4_third_tag_classification?.source}
-                colorize={false}
-              />
-              <Divider sx={{ my: 2 }} />
-              <Typography variant="subtitle2" sx={{ mb: 1.5 }}>
-                Candidate Scores:
-              </Typography>
-              <Stack spacing={1}>
-                {(auditTrace.stage4_third_tag_classification?.top_candidates || []).map((cand) => (
-                  <Box key={cand.tag} sx={{ p: 1, borderRadius: 1, bgcolor: 'action.hover' }}>
-                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.3 }}>
-                      <Typography variant="body2">{cand.tag}</Typography>
-                      <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {Math.round(cand.score * 100)}%
-                      </Typography>
-                    </Box>
-                    <LinearProgress
-                      variant="determinate"
-                      value={cand.score * 100}
-                      aria-label={`${cand.tag} score ${Math.round(cand.score * 100)}%`}
-                      sx={{ height: 4, borderRadius: 2 }}
-                    />
-                  </Box>
-                ))}
-              </Stack>
-            </CardContent>
-          </Card>
+          <CandidateScoreCard
+            title={`${auditTrace.stage4_third_tag_classification?.tag_label || 'Category'} Candidates`}
+            chosenLabel={auditTrace.stage4_third_tag_classification?.suggested_tag}
+            confidence={auditTrace.stage4_third_tag_classification?.confidence}
+            status={auditTrace.stage4_third_tag_classification?.status}
+            source={auditTrace.stage4_third_tag_classification?.source}
+            candidates={auditTrace.stage4_third_tag_classification?.top_candidates}
+            labelKey="tag"
+          />
         </Grid>
       </Grid>
     );

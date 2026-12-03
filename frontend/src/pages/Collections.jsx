@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Alert, Button } from '@mui/material';
 import { CollectionDetailsDrawer } from '../components/collections/CollectionDetailsDrawer';
 import { CollectionsTable } from '../components/collections/CollectionsTable';
 import { PointPayloadDrawer } from '../components/collections/PointPayloadDrawer';
 import { VectorSearchPanel } from '../components/collections/VectorSearchPanel';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { useVectorCollections } from '../hooks/useVectorCollections';
@@ -39,17 +39,7 @@ export default function Collections() {
       />
 
       {isError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          {error?.message || 'Failed to load vector collections.'}
-        </Alert>
+        <ErrorAlert error={error} fallbackMessage="Failed to load vector collections." onRetry={() => refetch()} />
       )}
 
       <CollectionsTable collections={collections} isLoading={isLoading} onSelectCollection={setDetailsDrawer} />

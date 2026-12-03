@@ -4,12 +4,15 @@ import json
 import logging
 import threading
 from concurrent import futures
-from typing import Any
 
 import grpc
 
 from backend.core import config
-from backend.grpc.grpc_utils import GrpcContextInterceptor, build_grpc_channel_options
+from backend.grpc.grpc_utils import (
+    GrpcContextInterceptor,
+    build_grpc_channel_options,
+    pipeline_result_to_dict,
+)
 from backend.protos import engine_service_pb2, engine_service_pb2_grpc
 from backend.services import audit_service, job_callback_service
 
@@ -17,31 +20,6 @@ logger = logging.getLogger("matchops.grpc.callback_server")
 
 _grpc_server: grpc.Server | None = None
 _server_lock = threading.Lock()
-
-
-def _proto_result_to_dict(item: engine_service_pb2.PipelineResultItem) -> dict[str, Any]:
-    return {
-        "sku_name": item.sku_name,
-        "matched_catalog_name": item.matched_catalog_name,
-        "score": float(item.score),
-        "status": item.status,
-        "logic_notes": item.logic_notes,
-        "suggested_basic_type": item.suggested_basic_type,
-        "basic_type_confidence": float(item.basic_type_confidence),
-        "basic_type_status": item.basic_type_status,
-        "basic_type_source": item.basic_type_source,
-        "suggested_generic_keywords": item.suggested_generic_keywords,
-        "generic_keywords_confidence": float(item.generic_keywords_confidence),
-        "generic_keywords_status": item.generic_keywords_status,
-        "suggested_region": item.suggested_region,
-        "region_confidence": float(item.region_confidence),
-        "region_status": item.region_status,
-        "region_source": item.region_source,
-        "rules_applied": item.rules_applied,
-        "pipeline_source": item.pipeline_source,
-        "extracted_flavors": list(item.extracted_flavors),
-        "extracted_brands": list(item.extracted_brands),
-    }
 
 
 class BackendCallbackServicer(engine_service_pb2_grpc.BackendCallbackServiceServicer):
@@ -63,7 +41,7 @@ class BackendCallbackServicer(engine_service_pb2_grpc.BackendCallbackServiceServ
     def CompleteJob(self, request, context):
         try:
             if request.results:
-                results = [_proto_result_to_dict(item) for item in request.results]
+                results = [pipeline_result_to_dict(item) for item in request.results]
             elif request.results_json:
                 results = json.loads(request.results_json)
             else:
@@ -89,15 +67,7 @@ class BackendCallbackServicer(engine_service_pb2_grpc.BackendCallbackServiceServ
             try:
                 webhook = json.loads(request.webhook_log_json)
                 if isinstance(webhook, dict):
-                    audit_service.record_outbound_request(
-                        url=str(webhook.get("url", "")),
-                        method=str(webhook.get("method", "POST")),
-                        payload=webhook.get("payload", {}),
-                        response_status=int(webhook.get("response_status", 0)),
-                        response_text=str(webhook.get("response_text", "")),
-                        duration_ms=int(webhook.get("duration_ms", 0)),
-                        path=str(webhook.get("path", "/doPost")),
-                    )
+                    audit_service.record_engine_webhook_event(webhook)
             except Exception as webhook_err:
                 logger.warning(f"Failed to parse webhook audit payload: {webhook_err}")
 

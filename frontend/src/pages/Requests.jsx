@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, MenuItem, TextField } from '@mui/material';
+import { Box, Button, MenuItem, TextField } from '@mui/material';
 import { Refresh } from '@mui/icons-material';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { RequestInspectorDrawer } from '../components/requests/RequestInspectorDrawer';
@@ -105,17 +106,7 @@ export default function Requests() {
       />
 
       {isError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          {error?.message || 'Failed to load API requests.'}
-        </Alert>
+        <ErrorAlert error={error} fallbackMessage="Failed to load API requests." onRetry={() => refetch()} />
       )}
 
       <RequestsTable

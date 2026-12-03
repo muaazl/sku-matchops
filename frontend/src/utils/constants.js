@@ -84,7 +84,7 @@ export const DICT_TYPE_LABELS = {
   category: 'Category',
 };
 
-export const REQUEST_STATUS_OPTIONS = ['all', '200', '400', '401', '500'];
+export const REQUEST_STATUS_OPTIONS = ['all', '0', '200', '400', '401', '500', '502'];
 
 export const HTTP_METHOD_COLORS = {
   GET: 'info',

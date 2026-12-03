@@ -44,11 +44,17 @@ _queue_workers: list[threading.Thread] = []
 
 _http_session = requests.Session()
 _sheets_retries = Retry(
-    total=3, backoff_factor=1, status_forcelist=[502, 503, 504], allowed_methods=["GET", "POST"]
+    total=5,
+    connect=5,
+    read=3,
+    backoff_factor=2,
+    status_forcelist=[502, 503, 504],
+    allowed_methods=["GET", "POST"],
 )
 _http_session.mount(
     "https://", HTTPAdapter(pool_connections=10, pool_maxsize=20, max_retries=_sheets_retries)
 )
+_APPS_SCRIPT_ERROR_STATUSES = {"error", "sheet_not_found"}
 
 _on_progress_callback: Callable[..., None] | None = None
 _on_complete_callback: Callable[..., None] | None = None
@@ -273,6 +279,68 @@ def _run_queued_job(payload: dict[str, Any]) -> None:
             trim_process_memory()
 
 
+def _resolve_webhook_response(cb_resp: requests.Response) -> tuple[int, str]:
+    """Extracts effective audit status and body, flagging Apps Script JSON errors returned on 200."""
+    response_text = cb_resp.text[:10000] if cb_resp.text else ""
+    status_code = int(cb_resp.status_code)
+    if 200 <= status_code < 300 and cb_resp.text:
+        try:
+            body = cb_resp.json()
+        except ValueError:
+            body = None
+        if (
+            isinstance(body, dict)
+            and str(body.get("status", "")).lower() in _APPS_SCRIPT_ERROR_STATUSES
+        ):
+            logger.error(
+                f"[ENGINE WORKER] Apps Script reported callback error on HTTP {status_code}: {response_text[:500]}"
+            )
+            return 502, response_text
+    return status_code, response_text
+
+
+def _deliver_webhook_callback(
+    callback_url: str,
+    payload: dict[str, Any],
+    *,
+    timeout: int = 45,
+    path: str = "/doPost",
+) -> dict[str, Any]:
+    """Validates and POSTs a webhook payload, returning an audit log dict with accurate status."""
+    t0_cb = time.time()
+    try:
+        validate_outbound_url(callback_url)
+        logger.info(f"[ENGINE WORKER] Delivering Google Sheets callback to {callback_url}...")
+        cb_resp = _http_session.post(callback_url, json=payload, timeout=timeout)
+        cb_dur = int((time.time() - t0_cb) * 1000)
+        effective_status, response_text = _resolve_webhook_response(cb_resp)
+        logger.info(
+            f"[ENGINE WORKER] Callback responded with HTTP {cb_resp.status_code} "
+            f"(logged status {effective_status}) in {cb_dur}ms"
+        )
+        return {
+            "url": callback_url,
+            "method": "POST",
+            "payload": payload,
+            "response_status": effective_status,
+            "response_text": response_text,
+            "duration_ms": cb_dur,
+            "path": path,
+        }
+    except Exception as cb_err:
+        cb_dur = int((time.time() - t0_cb) * 1000)
+        logger.error(f"[ENGINE WORKER] Google Sheets callback delivery failed: {cb_err}")
+        return {
+            "url": callback_url,
+            "method": "POST",
+            "payload": payload,
+            "response_status": 0,
+            "response_text": str(cb_err),
+            "duration_ms": cb_dur,
+            "path": path,
+        }
+
+
 def _execute_job(payload: dict[str, Any]) -> None:
     """Runs one job end to end: process, deliver webhook, notify registered completion callback."""
     job_id = str(payload.get("job_id", ""))
@@ -379,38 +447,11 @@ def _execute_job(payload: dict[str, Any]) -> None:
     result_payload["task"] = task
     result_payload["spreadsheet_id"] = spreadsheet_id
 
-    webhook_log = None
-    if callback_url:
-        t0_cb = time.time()
-        try:
-            validate_outbound_url(callback_url)
-            logger.info(f"[ENGINE WORKER] Delivering Google Sheets callback to {callback_url}...")
-            cb_resp = _http_session.post(callback_url, json=result_payload, timeout=45)
-            cb_dur = int((time.time() - t0_cb) * 1000)
-            logger.info(
-                f"[ENGINE WORKER] Callback responded with status {cb_resp.status_code} in {cb_dur}ms"
-            )
-            webhook_log = {
-                "url": callback_url,
-                "method": "POST",
-                "payload": result_payload,
-                "response_status": cb_resp.status_code,
-                "response_text": cb_resp.text[:10000] if cb_resp.text else "",
-                "duration_ms": cb_dur,
-                "path": "/doPost",
-            }
-        except Exception as cb_err:
-            cb_dur = int((time.time() - t0_cb) * 1000)
-            logger.error(f"[ENGINE WORKER] Google Sheets callback delivery failed: {cb_err}")
-            webhook_log = {
-                "url": callback_url,
-                "method": "POST",
-                "payload": result_payload,
-                "response_status": 500,
-                "response_text": str(cb_err),
-                "duration_ms": cb_dur,
-                "path": "/doPost",
-            }
+    webhook_log = (
+        _deliver_webhook_callback(callback_url, result_payload, timeout=45)
+        if callback_url
+        else None
+    )
 
     if _on_complete_callback is not None:
         try:
@@ -453,11 +494,7 @@ def _notify_failure(payload: dict[str, Any], error: str) -> None:
             "spreadsheet_id": spreadsheet_id,
             "task": task,
         }
-        try:
-            validate_outbound_url(callback_url)
-            _http_session.post(callback_url, json=err_payload, timeout=30)
-        except Exception as cb_err:
-            logger.error(f"[ENGINE WORKER] Google Sheets callback delivery failed: {cb_err}")
+        _deliver_webhook_callback(callback_url, err_payload, timeout=30)
 
     if _on_fail_callback is not None:
         _on_fail_callback(backend_grpc_url=backend_grpc_url, job_id=job_id, error_message=error)

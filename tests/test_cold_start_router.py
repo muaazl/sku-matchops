@@ -378,6 +378,38 @@ class TestColdStartRouter(unittest.TestCase):
         self.assertIn("barista", generic_keywords)
         self.assertNotIn("almond milk", generic_keywords)
 
+    def test_build_generic_keywords_by_uid_feather_and_slug_fallback(self):
+        from engine.pipelines.cold_start_pipeline import (
+            Tier1ZeroShotClassifier,
+            build_generic_keywords_by_uid,
+        )
+
+        df = pd.DataFrame(
+            {
+                "name": ["Oat Milk", "Oat Milk", "Empty Item"],
+                "generic_keywords": ["Oat, Milk", "Barista", float("nan")],
+            }
+        )
+        df.to_feather(self.test_dir / "market_catalog_mmap.feather")
+        loaded = build_generic_keywords_by_uid(None, "market", cache_dir=self.test_dir)
+        self.assertEqual(loaded["oat_milk#occ_1"], "Oat, Milk")
+        self.assertEqual(loaded["oat_milk#occ_2"], "Barista")
+        self.assertNotIn("empty_item#occ_1", loaded)
+
+        reg = TaxonomyLifecycleRegistry(domain="market", cache_dir=self.test_dir)
+        reg.register_tag("Milk", sample_count=0, description="Dairy beverage")
+        rerank = MagicMock()
+        rerank.score_cross_encoder.return_value = np.array([0.85, 0.25], dtype=np.float32)
+        tier1 = Tier1ZeroShotClassifier(
+            registry=reg,
+            embed_engine=MagicMock(),
+            rerank_engine=rerank,
+            confidence_threshold=0.40,
+        )
+        preds = tier1.batch_predict(["Fresh Milk", ""], [["Milk"], ["Milk"]], ["Full cream", ""])
+        self.assertEqual(preds[0][0], "Milk")
+        self.assertEqual(preds[1], ("", 0.0, "zero-shot"))
+
 
 if __name__ == "__main__":
     unittest.main()

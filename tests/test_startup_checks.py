@@ -212,3 +212,25 @@ def test_check_domain_synced_reports_unsynced_qdrant_and_tags(tmp_path: Path):
 
     assert any("food_catalog" in e and "expected at least 2" in e for e in errs)
     assert any("Qdrant 'basic_type' tags are not synced" in e for e in errs)
+
+
+def test_check_domain_caches_and_classifiers_reports_mismatches_and_missing(tmp_path: Path):
+    import pandas as pd
+
+    joblib.dump({"embedding_model": "other/model"}, tmp_path / "food_warm_centroids.pkl")
+    joblib.dump({"__embedding_model__": "other/model"}, tmp_path / "food_weighted_skus_cache.pkl")
+    pd.DataFrame([{"name": "Fish"}]).to_feather(tmp_path / "food_catalog_mmap.feather")
+    pd.DataFrame([{"name": "Fish"}]).to_feather(tmp_path / "food_brands_mmap.feather")
+    (tmp_path / "food_classifier_dicts.json").write_text("{}", encoding="utf-8")
+
+    with (
+        patch.object(startup_checks.config, "CACHE_DIR", tmp_path),
+        patch.object(startup_checks.config, "EMBEDDING_MODEL", "BAAI/bge-m3"),
+        patch.object(startup_checks, "_check_arcface_domain", return_value=[]),
+        patch.object(startup_checks, "_check_logreg_domain", return_value=[]),
+    ):
+        errs = startup_checks.check_domain_caches_and_classifiers()
+
+    assert any("Warm centroids cached with 'other/model'" in e for e in errs)
+    assert any("Weighted SKU cache built with 'other/model'" in e for e in errs)
+    assert any("market_catalog_mmap.feather" in e for e in errs)

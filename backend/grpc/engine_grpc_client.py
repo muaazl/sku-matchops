@@ -11,6 +11,7 @@ from backend.core import config
 from backend.grpc.grpc_utils import (
     build_grpc_channel_options,
     build_grpc_metadata,
+    pipeline_result_to_dict,
     unwrap_rpc_error,
 )
 from backend.protos import engine_service_pb2, engine_service_pb2_grpc
@@ -53,31 +54,6 @@ def close_engine_channel() -> None:
         _channel = None
         _channel_target = None
         _stub = None
-
-
-def _pipeline_item_to_dict(item: engine_service_pb2.PipelineResultItem) -> dict[str, Any]:
-    return {
-        "sku_name": item.sku_name,
-        "matched_catalog_name": item.matched_catalog_name,
-        "score": float(item.score),
-        "status": item.status,
-        "logic_notes": item.logic_notes,
-        "suggested_basic_type": item.suggested_basic_type,
-        "basic_type_confidence": float(item.basic_type_confidence),
-        "basic_type_status": item.basic_type_status,
-        "basic_type_source": item.basic_type_source,
-        "suggested_generic_keywords": item.suggested_generic_keywords,
-        "generic_keywords_confidence": float(item.generic_keywords_confidence),
-        "generic_keywords_status": item.generic_keywords_status,
-        "suggested_region": item.suggested_region,
-        "region_confidence": float(item.region_confidence),
-        "region_status": item.region_status,
-        "region_source": item.region_source,
-        "rules_applied": item.rules_applied,
-        "pipeline_source": item.pipeline_source,
-        "extracted_flavors": list(item.extracted_flavors),
-        "extracted_brands": list(item.extracted_brands),
-    }
 
 
 class EngineGrpcGateway:
@@ -303,7 +279,7 @@ class EngineGrpcGateway:
                 "task": resp.task,
                 "domain": resp.domain,
                 "total": resp.total,
-                "results": [_pipeline_item_to_dict(item) for item in resp.results],
+                "results": [pipeline_result_to_dict(item) for item in resp.results],
                 "stage_timings": dict(resp.stage_timings),
                 "duration_seconds": float(resp.duration_seconds),
                 "rule_version": resp.rule_version,

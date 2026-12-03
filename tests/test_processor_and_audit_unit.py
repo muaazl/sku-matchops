@@ -587,3 +587,259 @@ def test_pipeline_selective_generic_keywords_preservation_when_classifier_agrees
     assert out[1]["pipeline_source"] == "Classifier"
     assert out[1]["suggested_basic_type"] == "Kottu"
     assert out[1]["suggested_generic_keywords"] == "Kottu, Street Food"
+
+
+def _make_fake_classifier(domain: str = "market"):
+    class _ClfHead:
+        def __init__(self, probas):
+            self._probas = np.asarray(probas, dtype=np.float32)
+
+        def predict_proba(self, _vec):
+            return self._probas
+
+    class _Enc:
+        def __init__(self, classes):
+            self.classes_ = np.array(classes)
+
+    clf = MagicMock()
+    clf.domain = domain
+    clf.active_basic_type_model = "logreg"
+    clf.basic_type_model = "logreg"
+    clf._trained = True
+    clf._preprocess_prices.side_effect = lambda prices, is_training=False: np.zeros(
+        (len(prices), 1), dtype=np.float32
+    )
+    clf._basic_type_clf = _ClfHead([[0.90, 0.10]])
+    clf._basic_type_enc = _Enc(["Milk", "Juice"])
+    clf._generic_keywords_clf = _ClfHead([[0.85, 0.15]])
+    clf._generic_keywords_enc = _Enc(["Dairy", "Beverage"])
+    clf._third_tag_clf = _ClfHead([[0.88, 0.12]])
+    clf._third_tag_enc = _Enc(["Dairy", "Drinks"])
+    clf.third_tag_overrides = {}
+    clf.third_tag_labels = ["Dairy", "Drinks"]
+    clf.basic_type_labels = ["Milk", "Juice"]
+    clf.basic_type_generic_keywords_map = {"Milk": ["Dairy", "Fresh Milk", "Anchor Milk"]}
+    clf.get_guaranteed_generic_keywords.return_value = ["Dairy"]
+    clf.ner_engine = None
+    return clf
+
+
+def test_run_sku_audit_classifier_logreg_with_reranker_and_template(monkeypatch):
+    monkeypatch.setattr(config, "USE_RERANKER", True)
+    monkeypatch.setattr(config, "RERANKER_THRESHOLD", 0.30)
+    monkeypatch.setattr(config, "RERANKER_MARGIN", 0.40)
+    monkeypatch.setattr(config, "BASIC_TYPE_TRAINED_CONFIDENCE_THRESHOLD", 0.50)
+    monkeypatch.setattr("engine.pipelines.classification_pipeline.AUTO_THRESHOLD", 0.95)
+
+    clf = _make_fake_classifier(domain="market")
+    embed = _make_embed_engine(n=1)
+    embed.cross_session = True
+    embed.score_cross_encoder.return_value = np.array([0.82, 0.78, 0.10])
+
+    ner = MagicMock()
+    ner.extract_entities.return_value = {"brand": {"anchor"}, "flavor": set()}
+    ner._get_dict_entities.return_value = (set(), set())
+
+    vstore = MagicMock()
+    vstore.search_tags_hybrid.return_value = (
+        [
+            SimpleNamespace(payload={"tag": "Fresh Milk"}, score=0.90),
+            SimpleNamespace(payload={"tag": "Anchor Milk"}, score=0.70),
+            SimpleNamespace(payload={"tag": "Unregistered Tag"}, score=0.50),
+        ],
+        [SimpleNamespace(payload={"tag": "Fresh Milk"}, score=0.85)],
+        [SimpleNamespace(payload={"tag": "Fresh Milk"}, score=0.80)],
+    )
+
+    with (
+        patch("engine.pipelines.audit_pipeline._get_shared_models", return_value=(embed, ner)),
+        patch("engine.pipelines.audit_pipeline._get_vector_store", return_value=vstore),
+        patch("engine.pipelines.audit_pipeline.get_ner_engine", return_value=ner),
+        patch("engine.pipelines.audit_pipeline.run_rules_engine", side_effect=lambda rec: rec),
+    ):
+        audit = run_sku_audit(
+            sku_name="Anchor Fresh Milk 1L",
+            domain="market",
+            task="classifier",
+            price=450.0,
+            description="Full cream milk",
+            category="Dairy",
+            classifier=clf,
+            suggest_fn=lambda _sku, **_kw: {
+                "matched": True,
+                "base_sku": "Anchor Whole Milk 1L",
+                "suggested_basic_type": "Milk",
+                "suggested_generic_keywords": "Dairy, Fresh Milk",
+            },
+        )
+
+    assert audit["stage2_basic_type_classification"]["predicted_basic_type"] == "Milk"
+    assert audit["stage4_third_tag_classification"]["suggested_tag"] == "Dairy"
+    assert "Fresh Milk" in audit["final_output"]["suggested_generic_keywords"]
+    assert audit["stage7_template_enrichment"]["matched_template"] is True
+    assert audit["final_output"]["pipeline_source"] == "Classifier"
+
+
+def test_run_sku_audit_pipeline_fallback_and_escalation(monkeypatch):
+    monkeypatch.setattr(config, "ENABLE_BRAND_STRIPPED_SEARCH", True)
+    monkeypatch.setattr(config, "PIPELINE_ESCALATE_STATUSES", ("Low / Rejected", "Medium Confidence"))
+
+    cand_filtered = pd.DataFrame(
+        [
+            {
+                "db_uid": "f1",
+                "name": "Anchor Butter 100g",
+                "clean_text": "anchor butter 100g",
+                "basic_type": "Butter",
+                "generic_keywords": "Butter, Dairy",
+                "category": "Dairy",
+            }
+        ]
+    )
+    cand_unfiltered = pd.DataFrame(
+        [
+            {
+                "db_uid": "u1",
+                "name": "Generic Spread 200g",
+                "clean_text": "generic spread 200g",
+                "basic_type": "Spread",
+                "generic_keywords": "Spread",
+                "category": "Pantry",
+            }
+        ]
+    )
+    cand_stripped = pd.DataFrame(
+        [
+            {
+                "db_uid": "s1",
+                "name": "Salted Butter 200g",
+                "clean_text": "salted butter 200g",
+                "basic_type": "Butter",
+                "generic_keywords": "Butter",
+                "category": "Dairy",
+            }
+        ]
+    )
+
+    fake_pipeline = MagicMock()
+    fake_pipeline.raw_catalog = cand_filtered
+    fake_pipeline.exact_match_map = {}
+    fake_pipeline.token_sorted_map = {}
+    fake_pipeline.ner = MagicMock()
+    fake_pipeline.ner.extract_entities.return_value = {"brand": {"anchor"}, "flavor": set()}
+    fake_pipeline.embedder = _make_embed_engine(n=1)
+    fake_pipeline.embedder.cross_session = True
+    fake_pipeline.embedder.score_cross_encoder.return_value = np.array([0.42, 0.35, 0.30])
+    fake_pipeline.reranker = None
+    fake_pipeline.vector_store = MagicMock()
+    fake_pipeline.classifier = MagicMock()
+    fake_pipeline.classifier.predict_basic_type.return_value = ("Butter", 0.90, "trained", None)
+    fake_pipeline.search_candidates.side_effect = [cand_filtered, cand_unfiltered, cand_stripped]
+    fake_pipeline.rules.apply_logic_gates.side_effect = [
+        (0.42, "Low / Rejected", "Price mismatch"),
+        (0.35, "Rejected", "Weight mismatch"),
+        (0.30, "Low / Rejected", "Brand mismatch"),
+    ]
+
+    clf_out = [
+        {
+            "suggested_basic_type": "Butter",
+            "basic_type_confidence": 0.92,
+            "basic_type_status": "AUTO",
+            "suggested_generic_keywords": "Butter, Dairy",
+            "generic_keywords_confidence": 0.90,
+            "generic_keywords_status": "AUTO",
+            "suggested_region": "Dairy",
+            "region_confidence": 0.94,
+            "region_status": "AUTO",
+            "reasoning": "Classifier fallback",
+        }
+    ]
+
+    with (
+        patch("engine.pipelines.audit_pipeline.tag_all_skus", return_value=clf_out),
+        patch("engine.pipelines.audit_pipeline.run_rules_engine", side_effect=lambda rec: rec),
+    ):
+        audit = run_sku_audit(
+            sku_name="Anchor Salted Butter 200g",
+            domain="market",
+            task="pipeline",
+            price=850.0,
+            pipeline=fake_pipeline,
+            suggest_fn=lambda **_kw: {"matched": False},
+        )
+
+    assert audit["stage2_candidate_retrieval"]["brand_stripped_query"] == "salted butter 200g"
+    assert audit["stage2_candidate_retrieval"]["stripped_candidates_added"] == 1
+    assert audit["stage6_escalation"]["escalated"] is True
+    assert audit["stage6_escalation"]["escalation_winner"] == "Classifier"
+    assert audit["final_output"]["pipeline_source"] == "Classifier"
+
+
+def test_tag_all_skus_market_and_food_with_reranker(monkeypatch):
+    from engine.pipelines.classification_pipeline import tag_all_skus
+
+    monkeypatch.setattr(config, "USE_RERANKER", True)
+    monkeypatch.setattr(config, "RERANKER_THRESHOLD", 0.30)
+
+    clf = _make_fake_classifier(domain="market")
+    clf.batch_predict_basic_type.return_value = [("Milk", 0.90, "trained", None)]
+    clf.batch_predict_third_tag.return_value = [("Dairy", 0.88, "trained")]
+    clf.batch_predict_generic_keywords.return_value = [(["Dairy"], 0.85, "trained")]
+    vstore = MagicMock()
+    vstore.search_tags_hybrid_batch.return_value = [
+        ([SimpleNamespace(payload={"tag": "Fresh Milk"}, score=0.85)], [], [])
+    ]
+    reranker = SimpleNamespace(score_cross_encoder=lambda pairs, progress_callback=None: np.array([0.80] * len(pairs)))
+    ner = MagicMock()
+    ner.batch_extract_entities.return_value = [{"brand": {"anchor"}, "flavor": set()}]
+
+    res = tag_all_skus(
+        sku_names=["Anchor Fresh Milk"],
+        sku_categories=["Dairy"],
+        query_embeddings=[{"dense": np.ones(4, dtype=np.float32), "bm25": {}, "sparse": None}],
+        vector_store=vstore,
+        reranker=reranker,
+        classifier=clf,
+        sku_descriptions=[""],
+        sku_prices=[450.0],
+        ner_engine=ner,
+    )
+    assert len(res) == 1
+    assert res[0]["suggested_basic_type"] == "Milk"
+    assert "Fresh Milk" in res[0]["suggested_generic_keywords"]
+
+    food_clf = _make_fake_classifier(domain="food")
+    food_clf.food_flavors_dict = {}
+    food_clf.basic_type_generic_keywords_map = {"Curry": ["Curry", "Seafood"]}
+    food_clf.get_guaranteed_generic_keywords.return_value = ["Curry"]
+    food_clf.batch_predict_basic_type.return_value = [("Curry", 0.92, "trained", None)]
+    food_clf.batch_predict_third_tag.return_value = [("Sri Lankan", 0.91, "trained")]
+    food_clf.batch_predict_generic_keywords.return_value = [(["Seafood"], 0.88, "trained")]
+    food_ner = MagicMock()
+    food_ner.batch_extract_entities.return_value = [{"brand": set(), "flavor": {"prawn"}}]
+    food_ner._get_dict_entities.side_effect = lambda tag: ({"beef"}, set()) if "beef" in tag.lower() else (set(), set())
+    food_vstore = MagicMock()
+    food_vstore.search_tags_hybrid_batch.return_value = [
+        (
+            [
+                SimpleNamespace(payload={"tag": "Seafood"}, score=0.90),
+                SimpleNamespace(payload={"tag": "Beef Curry"}, score=0.60),
+            ],
+            [],
+            [],
+        )
+    ]
+    food_res = tag_all_skus(
+        sku_names=["Devilled Prawn Curry"],
+        sku_categories=["Seafood"],
+        query_embeddings=[{"dense": np.ones(4, dtype=np.float32), "bm25": {}, "sparse": None}],
+        vector_store=food_vstore,
+        reranker=reranker,
+        classifier=food_clf,
+        sku_descriptions=[""],
+        sku_prices=[1200.0],
+        ner_engine=food_ner,
+    )
+    assert food_res[0]["suggested_basic_type"] == "Curry"
+    assert "Beef Curry" not in food_res[0]["suggested_generic_keywords"]

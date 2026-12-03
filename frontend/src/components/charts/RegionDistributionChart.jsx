@@ -1,54 +1,30 @@
 import React, { useMemo } from 'react';
 import PropTypes from 'prop-types';
 import { useTheme } from '@mui/material/styles';
-import { useChart } from '../../hooks/useChart';
 import { getChartSeriesPalette } from '../../utils/chartOptions';
+import { DoughnutSummaryChart } from './DoughnutSummaryChart';
 
 export function RegionDistributionChart({ data }) {
   const theme = useTheme();
-  const config = useMemo(() => {
+  const chartProps = useMemo(() => {
     const palette = getChartSeriesPalette(theme);
     return {
-      type: 'doughnut',
-      data: {
-        labels: data.map((d) => d.tag),
-        datasets: [
-          {
-            data: data.map((d) => d.count),
-            backgroundColor: data.map((_, i) => palette[i % palette.length]),
-            borderWidth: 2,
-            borderColor: theme.palette.background.paper,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            position: 'bottom',
-            labels: { color: theme.palette.text.secondary, boxWidth: 10, usePointStyle: true, padding: 16 },
-          },
-          tooltip: {
-            callbacks: {
-              label: (ctx) => ` ${ctx.label}: ${ctx.raw.toLocaleString()} SKUs`,
-            },
-          },
-        },
-        cutout: '65%',
-      },
+      labels: data.map((d) => d.tag),
+      values: data.map((d) => d.count),
+      colors: data.map((_, i) => palette[i % palette.length]),
+      summary: data
+        .slice(0, 6)
+        .map((d) => `${d.tag}: ${d.count.toLocaleString()}`)
+        .join(', '),
     };
   }, [data, theme]);
-  const ref = useChart(config);
-  const summary = data
-    .slice(0, 6)
-    .map((d) => `${d.tag}: ${d.count.toLocaleString()}`)
-    .join(', ');
 
   return (
-    <canvas ref={ref} role="img" aria-label={`Region and category distribution chart (${summary || 'no data'})`}>
-      {summary}
-    </canvas>
+    <DoughnutSummaryChart
+      {...chartProps}
+      cutout="65%"
+      ariaLabelPrefix="Region and category distribution chart"
+    />
   );
 }
 

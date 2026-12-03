@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Card, MenuItem, Stack, TextField } from '@mui/material';
+import { Button, Card, MenuItem, Stack, TextField } from '@mui/material';
 import { Add } from '@mui/icons-material';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { RuleEditorDrawer } from '../components/rules/RuleEditorDrawer';
@@ -136,17 +137,7 @@ export default function RulesEngine() {
       </Card>
 
       {isError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          {error?.message || 'Failed to load rules.'}
-        </Alert>
+        <ErrorAlert error={error} fallbackMessage="Failed to load rules." onRetry={() => refetch()} />
       )}
 
       <RulesTable

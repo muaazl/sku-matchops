@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Alert, Button, Card, MenuItem, Stack, TextField } from '@mui/material';
+import { Button, Card, MenuItem, Stack, TextField } from '@mui/material';
 import { ArrowBack } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { CompletedJobsTable } from '../components/skuResults/CompletedJobsTable';
@@ -186,17 +187,11 @@ export default function SkuResults() {
         </Card>
 
         {isErrorJobs && (
-          <Alert
-            severity="error"
-            sx={{ mb: 2 }}
-            action={
-              <Button color="inherit" size="small" onClick={() => refetchJobs()}>
-                Retry
-              </Button>
-            }
-          >
-            {errorJobs?.message || 'Failed to load completed jobs.'}
-          </Alert>
+          <ErrorAlert
+            error={errorJobs}
+            fallbackMessage="Failed to load completed jobs."
+            onRetry={() => refetchJobs()}
+          />
         )}
 
         <CompletedJobsTable
@@ -308,17 +303,7 @@ export default function SkuResults() {
       </Card>
 
       {isErrorSkus && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => refetchSkus()}>
-              Retry
-            </Button>
-          }
-        >
-          {errorSkus?.message || 'Failed to load processed SKUs.'}
-        </Alert>
+        <ErrorAlert error={errorSkus} fallbackMessage="Failed to load processed SKUs." onRetry={() => refetchSkus()} />
       )}
 
       <ProcessedSkusTable

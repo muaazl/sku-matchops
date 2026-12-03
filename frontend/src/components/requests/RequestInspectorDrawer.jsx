@@ -1,9 +1,7 @@
 import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import {
-  Alert,
   Box,
-  Button,
   Chip,
   Divider,
   Tab,
@@ -17,6 +15,7 @@ import {
 import { HTTP_METHOD_COLORS } from '../../utils/constants';
 import { fmtTime } from '../../utils/formatters';
 import { CardSkeleton } from '../common/CardSkeleton';
+import { ErrorAlert } from '../common/ErrorAlert';
 import { HttpStatusChip } from '../common/HttpStatusChip';
 import { JsonBlock } from '../common/JsonBlock';
 import { KeyValueTable } from '../common/KeyValueTable';
@@ -25,6 +24,7 @@ import { StyledTableContainer } from '../common/StyledTable';
 import { TableSkeleton } from '../common/TableSkeleton';
 
 function getHttpStatusText(code) {
+  if (code === 0) return 'Transport / DNS Error';
   if (code >= 200 && code < 300) return 'Success';
   if (code >= 300 && code < 400) return 'Redirect';
   if (code >= 100 && code < 200) return 'Informational';
@@ -123,19 +123,11 @@ export function RequestInspectorDrawer({
           </Tabs>
 
           {activeTab > 0 && isDetailError && (
-            <Alert
-              severity="error"
-              sx={{ mb: 2 }}
-              action={
-                onRetryDetail ? (
-                  <Button color="inherit" size="small" onClick={() => onRetryDetail()}>
-                    Retry
-                  </Button>
-                ) : null
-              }
-            >
-              {detailError?.message || 'Failed to load request details.'}
-            </Alert>
+            <ErrorAlert
+              error={detailError}
+              fallbackMessage="Failed to load request details."
+              onRetry={onRetryDetail ? () => onRetryDetail() : undefined}
+            />
           )}
 
           <Box role="tabpanel" id={panelIds[activeTab]} aria-labelledby={tabIds[activeTab]}>

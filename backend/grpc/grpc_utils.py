@@ -64,6 +64,32 @@ def unwrap_rpc_error(exc: Exception) -> Exception:
     )
 
 
+def pipeline_result_to_dict(item: Any) -> dict[str, Any]:
+    """Converts a `PipelineResultItem` protobuf message into the canonical result dictionary."""
+    return {
+        "sku_name": item.sku_name,
+        "matched_catalog_name": item.matched_catalog_name,
+        "score": float(item.score),
+        "status": item.status,
+        "logic_notes": item.logic_notes,
+        "suggested_basic_type": item.suggested_basic_type,
+        "basic_type_confidence": float(item.basic_type_confidence),
+        "basic_type_status": item.basic_type_status,
+        "basic_type_source": item.basic_type_source,
+        "suggested_generic_keywords": item.suggested_generic_keywords,
+        "generic_keywords_confidence": float(item.generic_keywords_confidence),
+        "generic_keywords_status": item.generic_keywords_status,
+        "suggested_region": item.suggested_region,
+        "region_confidence": float(item.region_confidence),
+        "region_status": item.region_status,
+        "region_source": item.region_source,
+        "rules_applied": item.rules_applied,
+        "pipeline_source": item.pipeline_source,
+        "extracted_flavors": list(item.extracted_flavors),
+        "extracted_brands": list(item.extracted_brands),
+    }
+
+
 class GrpcContextInterceptor(grpc.ServerInterceptor):
     """Enforces shared internal gRPC authentication and binds incoming trace IDs."""
 

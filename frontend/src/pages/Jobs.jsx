@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Alert, Box, Button, ToggleButton, ToggleButtonGroup } from '@mui/material';
+import { Box, Button, ToggleButton, ToggleButtonGroup } from '@mui/material';
 import { Refresh } from '@mui/icons-material';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import JobDetailModal from '../components/jobs/JobDetailModal';
@@ -106,17 +107,7 @@ export default function Jobs() {
       />
       <Box sx={{ mb: 3 }}>
         {isError && (
-          <Alert
-            severity="error"
-            sx={{ mb: 2 }}
-            action={
-              <Button color="inherit" size="small" onClick={() => refetch()}>
-                Retry
-              </Button>
-            }
-          >
-            {error?.message || 'Failed to load jobs.'}
-          </Alert>
+          <ErrorAlert error={error} fallbackMessage="Failed to load jobs." onRetry={() => refetch()} />
         )}
         <JobsTable
           jobs={jobs}

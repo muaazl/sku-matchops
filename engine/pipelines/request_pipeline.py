@@ -65,6 +65,65 @@ def _build_sku_dataframe(skus: list[dict[str, Any]]) -> pd.DataFrame:
     )
 
 
+def _apply_rules_to_rows(
+    skus: list[dict[str, Any]],
+    rows: list[dict[str, Any]],
+    domain: str,
+    check_cancel: Callable[[], None],
+    emit_progress: Callable[[str, float], None] | None = None,
+    use_row_source: bool = False,
+) -> float:
+    """Evaluates business rules against each output row in-place and returns elapsed ms."""
+    t_rules_start = time.perf_counter()
+    total_rows = len(rows)
+    for j, row in enumerate(rows):
+        check_cancel()
+        if emit_progress and total_rows:
+            emit_progress("applying_rules", 92.0 + (((j + 1) / total_rows) * 7.0))
+        sku = skus[j]
+        is_clf = (not use_row_source) or (row.get("pipeline_source") == "Classifier")
+        conf_val = (
+            compute_weighted_confidence(
+                row.get("basic_type_confidence"),
+                row.get("generic_keywords_confidence"),
+                row.get("region_confidence"),
+                has_basic_type=bool(row.get("suggested_basic_type")),
+                has_generic_keywords=bool(row.get("suggested_generic_keywords")),
+                has_region=bool(row.get("suggested_region")),
+            )
+            if is_clf
+            else float(row.get("score") or 0.0)
+        )
+        record = {
+            "sku_name": sku["name"],
+            "domain": domain,
+            "basic_type": row.get("suggested_basic_type", ""),
+            "generic_keywords": [
+                x.strip()
+                for x in str(row.get("suggested_generic_keywords", "")).split(",")
+                if x.strip()
+            ],
+            "region": row.get("suggested_region") if domain == config.DOMAIN_FOOD else None,
+            "category": row.get("suggested_region") if domain == config.DOMAIN_MARKET else None,
+            "price": sku["price"],
+            "confidence": conf_val,
+            "match_source": "Classifier" if is_clf else "Matcher",
+            "matched_sku": row.get("matched_catalog_name", "") if use_row_source else "",
+            "reasoning": row.get("logic_notes", ""),
+        }
+        aug_record = run_rules_engine(record)
+        row["suggested_basic_type"] = str(aug_record.get("basic_type") or "")
+        row["suggested_generic_keywords"] = ", ".join(aug_record.get("generic_keywords", []))
+        row["suggested_region"] = (
+            str(aug_record.get("region") or "")
+            if domain == config.DOMAIN_FOOD
+            else str(aug_record.get("category") or "")
+        )
+        applied = aug_record.get("rules_applied", [])
+        row["rules_applied"] = json.dumps(applied) if applied else ""
+    return round((time.perf_counter() - t_rules_start) * 1000, 2)
+
+
 def _clean_field(row, key: str) -> str | None:
     """Helper to safely extract a non-empty string or None from a pandas row."""
     if key not in row:
@@ -384,47 +443,9 @@ def process_request(
         )
 
         emit_progress("applying_rules", 96.0)
-        t_rules_start = time.perf_counter()
-        for j, row in enumerate(out):
-            check_cancel()
-            sku = skus[j]
-            record = {
-                "sku_name": sku["name"],
-                "domain": domain,
-                "basic_type": row.get("suggested_basic_type", ""),
-                "generic_keywords": [
-                    x.strip()
-                    for x in str(row.get("suggested_generic_keywords", "")).split(",")
-                    if x.strip()
-                ],
-                "region": row.get("suggested_region") if domain == config.DOMAIN_FOOD else None,
-                "category": row.get("suggested_region") if domain == config.DOMAIN_MARKET else None,
-                "price": sku["price"],
-                "confidence": compute_weighted_confidence(
-                    row.get("basic_type_confidence"),
-                    row.get("generic_keywords_confidence"),
-                    row.get("region_confidence"),
-                    has_basic_type=bool(row.get("suggested_basic_type")),
-                    has_generic_keywords=bool(row.get("suggested_generic_keywords")),
-                    has_region=bool(row.get("suggested_region")),
-                ),
-                "match_source": "Classifier",
-                "matched_sku": "",
-                "reasoning": row.get("logic_notes", ""),
-            }
-
-            aug_record = run_rules_engine(record)
-            row["suggested_basic_type"] = str(aug_record.get("basic_type") or "")
-            row["suggested_generic_keywords"] = ", ".join(aug_record.get("generic_keywords", []))
-            row["suggested_region"] = (
-                str(aug_record.get("region") or "")
-                if domain == config.DOMAIN_FOOD
-                else str(aug_record.get("category") or "")
-            )
-            applied = aug_record.get("rules_applied", [])
-            row["rules_applied"] = json.dumps(applied) if applied else ""
-
-        stage_timings["rules_engine_ms"] = round((time.perf_counter() - t_rules_start) * 1000, 2)
+        stage_timings["rules_engine_ms"] = _apply_rules_to_rows(
+            skus, out, domain, check_cancel
+        )
         stage_timings["total_ms"] = round((time.time() - start_time) * 1000, 2)
         emit_progress("done", 100.0, 0)
         return {"domain": domain, "total": len(out), "results": out, "stage_timings": stage_timings}
@@ -618,55 +639,14 @@ def process_request(
         )
 
         emit_progress("applying_rules", 92.0)
-        t_rules_start = time.perf_counter()
-        for j, row in enumerate(pipeline_out):
-            check_cancel()
-            overall_pct = 92.0 + (((j + 1) / len(pipeline_out)) * 7.0)
-            emit_progress("applying_rules", overall_pct)
-            sku = skus[j]
-            is_clf = row.get("pipeline_source") == "Classifier"
-            if is_clf:
-                conf_val = compute_weighted_confidence(
-                    row.get("basic_type_confidence"),
-                    row.get("generic_keywords_confidence"),
-                    row.get("region_confidence"),
-                    has_basic_type=bool(row.get("suggested_basic_type")),
-                    has_generic_keywords=bool(row.get("suggested_generic_keywords")),
-                    has_region=bool(row.get("suggested_region")),
-                )
-            else:
-                conf_val = float(row.get("score") or 0.0)
-
-            record = {
-                "sku_name": sku["name"],
-                "domain": domain,
-                "basic_type": row.get("suggested_basic_type", ""),
-                "generic_keywords": [
-                    x.strip()
-                    for x in str(row.get("suggested_generic_keywords", "")).split(",")
-                    if x.strip()
-                ],
-                "region": row.get("suggested_region") if domain == config.DOMAIN_FOOD else None,
-                "category": row.get("suggested_region") if domain == config.DOMAIN_MARKET else None,
-                "price": sku["price"],
-                "confidence": conf_val,
-                "match_source": "Classifier" if is_clf else "Matcher",
-                "matched_sku": row.get("matched_catalog_name", ""),
-                "reasoning": row.get("logic_notes", ""),
-            }
-
-            aug_record = run_rules_engine(record)
-            row["suggested_basic_type"] = str(aug_record.get("basic_type") or "")
-            row["suggested_generic_keywords"] = ", ".join(aug_record.get("generic_keywords", []))
-            row["suggested_region"] = (
-                str(aug_record.get("region") or "")
-                if domain == config.DOMAIN_FOOD
-                else str(aug_record.get("category") or "")
-            )
-            applied = aug_record.get("rules_applied", [])
-            row["rules_applied"] = json.dumps(applied) if applied else ""
-
-        stage_timings["rules_engine_ms"] = round((time.perf_counter() - t_rules_start) * 1000, 2)
+        stage_timings["rules_engine_ms"] = _apply_rules_to_rows(
+            skus,
+            pipeline_out,
+            domain,
+            check_cancel,
+            emit_progress=emit_progress,
+            use_row_source=True,
+        )
         stage_timings["total_ms"] = round((time.time() - start_time) * 1000, 2)
 
         emit_progress("writing_results", 99.0)

@@ -32,7 +32,7 @@ def fetch_api_requests(
     if path:
         clauses.append("path LIKE :path")
         params["path"] = f"%{path}%"
-    if status_code:
+    if status_code is not None:
         clauses.append("status_code = :status_code")
         params["status_code"] = status_code
     if date_from:

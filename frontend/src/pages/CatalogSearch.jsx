@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Grid, Stack, Tab, Tabs } from '@mui/material';
+import { Box, Button, CircularProgress, Grid, Stack, Tab, Tabs } from '@mui/material';
 import { Refresh, Search } from '@mui/icons-material';
 import { CatalogDataTable } from '../components/catalog/CatalogDataTable';
 import { CatalogFilterBar } from '../components/catalog/CatalogFilterBar';
 import { CatalogMetricsGrid } from '../components/catalog/CatalogMetricsGrid';
 import { CatalogSyncDiffDialog } from '../components/catalog/CatalogSyncDiffDialog';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { useCatalogSearch } from '../hooks/useCatalogSearch';
@@ -89,6 +90,11 @@ export default function CatalogSearch() {
     }
   };
 
+  const withPageReset = (setter) => (val) => {
+    setter(val);
+    setPaginationModel((prev) => ({ ...prev, page: 0 }));
+  };
+
   const clearAdvancedFilters = () => {
     setPriceMin('');
     setPriceMax('');
@@ -158,17 +164,7 @@ export default function CatalogSearch() {
       />
 
       {isError && (
-        <Alert
-          severity="error"
-          sx={{ mb: 2 }}
-          action={
-            <Button color="inherit" size="small" onClick={() => refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          {error?.message || 'Failed to load catalog data.'}
-        </Alert>
+        <ErrorAlert error={error} fallbackMessage="Failed to load catalog data." onRetry={() => refetch()} />
       )}
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
@@ -205,47 +201,23 @@ export default function CatalogSearch() {
             domain={domain}
             dataset={dataset}
             query={query}
-            onQueryChange={(val) => {
-              setQuery(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onQueryChange={withPageReset(setQuery)}
             showFilters={showFilters}
             onToggleFilters={() => setShowFilters((prev) => !prev)}
             priceMin={priceMin}
-            onPriceMinChange={(val) => {
-              setPriceMin(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onPriceMinChange={withPageReset(setPriceMin)}
             priceMax={priceMax}
-            onPriceMaxChange={(val) => {
-              setPriceMax(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onPriceMaxChange={withPageReset(setPriceMax)}
             region={region}
-            onRegionChange={(val) => {
-              setRegion(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onRegionChange={withPageReset(setRegion)}
             category={category}
-            onCategoryChange={(val) => {
-              setCategory(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onCategoryChange={withPageReset(setCategory)}
             genericKeywordsContains={genericKeywordsContains}
-            onGenericKeywordsContainsChange={(val) => {
-              setGenericKeywordsContains(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onGenericKeywordsContainsChange={withPageReset(setGenericKeywordsContains)}
             brandFilter={brandFilter}
-            onBrandFilterChange={(val) => {
-              setBrandFilter(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onBrandFilterChange={withPageReset(setBrandFilter)}
             basicTypeFilter={basicTypeFilter}
-            onBasicTypeFilterChange={(val) => {
-              setBasicTypeFilter(val);
-              setPaginationModel((prev) => ({ ...prev, page: 0 }));
-            }}
+            onBasicTypeFilterChange={withPageReset(setBasicTypeFilter)}
             onClearAdvancedFilters={clearAdvancedFilters}
           />
 

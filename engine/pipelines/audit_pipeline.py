@@ -5,11 +5,11 @@ import pandas as pd
 
 from engine.core import config
 from engine.pipelines.classification_pipeline import (
-    _get_generic_keywords_regex,
     _rrf_fusion,
     _weighted_fusion,
     get_status,
     get_strategy,
+    match_literal_generic_keywords,
     resolve_generic_keywords_confidence_and_status,
     tag_all_skus,
 )
@@ -1123,34 +1123,14 @@ def _audit_classifier_pipeline(
         if basic_type_lower in all_known_generic_keywords_lower:
             guaranteed.append(predicted_basic_type)
 
-    literal_matched_generic_keywords = []
-    sku_name_lower = sku_name.lower()
-    if allowed_generic_keywords_for_basic_type:
-        generic_keywords_pool = [
-            kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type if kw.strip()
-        ]
-        generic_keywords_map = {
-            kw.lower().strip(): kw
-            for kw in allowed_generic_keywords_for_basic_type
-            if kw.strip()
-        }
-    else:
-        generic_keywords_map = {}
-        for kw_list in basic_type_generic_keywords_map.values():
-            for kw in kw_list:
-                clean = kw.lower().strip()
-                if clean and clean not in generic_keywords_map:
-                    generic_keywords_map[clean] = kw
-        generic_keywords_pool = list(generic_keywords_map.keys())
-
-    if generic_keywords_pool:
-        pattern = _get_generic_keywords_regex(tuple(generic_keywords_pool))
-        for match in pattern.finditer(sku_name_lower):
-            matched_kw_lower = match.group(1)
-            original_kw = generic_keywords_map[matched_kw_lower]
-            literal_matched_generic_keywords.append(original_kw)
-            if original_kw not in guaranteed:
-                guaranteed.append(original_kw)
+    literal_matched_generic_keywords = match_literal_generic_keywords(
+        sku_name.lower(),
+        allowed_generic_keywords_for_basic_type,
+        basic_type_generic_keywords_map,
+    )
+    for original_kw in literal_matched_generic_keywords:
+        if original_kw not in guaranteed:
+            guaranteed.append(original_kw)
 
     trained_generic_keywords = []
     trained_conf = 0.0

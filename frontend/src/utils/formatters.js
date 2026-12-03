@@ -137,7 +137,7 @@ export function orderPayloadKeys(payload) {
       ordered[key] = payload[key];
     }
   }
-  for (const key of Object.keys(payload).sort()) {
+  for (const key of Object.keys(payload).sort((a, b) => a.localeCompare(b))) {
     if (!Object.prototype.hasOwnProperty.call(ordered, key)) {
       ordered[key] = payload[key];
     }

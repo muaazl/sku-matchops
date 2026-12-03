@@ -69,6 +69,30 @@ class DataIngestion:
         return path.is_file() and path.stat().st_size > 0
 
     @staticmethod
+    def _build_basic_type_map_df(cat_df: pd.DataFrame, domain: str) -> pd.DataFrame | None:
+        """Derives a Basic Type -> Generic Keywords mapping DataFrame from a raw catalog DataFrame."""
+        col_map = (
+            config.CATALOG_COL_MAP_FOOD
+            if domain == config.DOMAIN_FOOD
+            else config.CATALOG_COL_MAP_MARKET
+        )
+        renamed = cat_df.rename(
+            columns={
+                k: v for k, v in col_map.items() if k in cat_df.columns and v not in cat_df.columns
+            }
+        )
+        if "basic_type" not in renamed.columns or "generic_keywords" not in renamed.columns:
+            return None
+        pairs = renamed[["basic_type", "generic_keywords"]].dropna().drop_duplicates()
+        grouped = (
+            pairs.groupby("basic_type")["generic_keywords"]
+            .apply(lambda x: ", ".join([str(k).strip() for k in x.unique() if str(k).strip()]))
+            .reset_index()
+        )
+        grouped.columns = ["basic_type", "generic_keywords"]
+        return grouped
+
+    @staticmethod
     def _download_sheet_with_retries(
         sheet_id: str,
         sheet_name: str,
@@ -194,32 +218,8 @@ class DataIngestion:
             if cat_path.exists():
                 try:
                     cat_df = pd.read_csv(cat_path, dtype=str)
-                    col_map = (
-                        config.CATALOG_COL_MAP_FOOD
-                        if d == config.DOMAIN_FOOD
-                        else config.CATALOG_COL_MAP_MARKET
-                    )
-                    cat_df = cat_df.rename(
-                        columns={
-                            k: v
-                            for k, v in col_map.items()
-                            if k in cat_df.columns and v not in cat_df.columns
-                        }
-                    )
-                    if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
-                        pairs = (
-                            cat_df[["basic_type", "generic_keywords"]].dropna().drop_duplicates()
-                        )
-                        grouped = (
-                            pairs.groupby("basic_type")["generic_keywords"]
-                            .apply(
-                                lambda x: ", ".join(
-                                    [k.strip() for k in x.unique() if str(k).strip()]
-                                )
-                            )
-                            .reset_index()
-                        )
-                        grouped.columns = ["basic_type", "generic_keywords"]
+                    grouped = DataIngestion._build_basic_type_map_df(cat_df, d)
+                    if grouped is not None:
                         grouped.to_csv(map_path, index=False, encoding="utf-8")
                         staged_files[map_name] = str(map_path)
                         logger.info(
@@ -281,29 +281,8 @@ class DataIngestion:
                     else config.MARKET_CATALOG_SHEET
                 )
                 if cat_sheet in sheets:
-                    cat_df = sheets[cat_sheet]
-                    col_map = (
-                        config.CATALOG_COL_MAP_FOOD
-                        if domain == config.DOMAIN_FOOD
-                        else config.CATALOG_COL_MAP_MARKET
-                    )
-                    cat_df = cat_df.rename(
-                        columns={
-                            k: v
-                            for k, v in col_map.items()
-                            if k in cat_df.columns and v not in cat_df.columns
-                        }
-                    )
-                    if "basic_type" in cat_df.columns and "generic_keywords" in cat_df.columns:
-                        pairs = (
-                            cat_df[["basic_type", "generic_keywords"]].dropna().drop_duplicates()
-                        )
-                        grouped = (
-                            pairs.groupby("basic_type")["generic_keywords"]
-                            .apply(lambda x: ", ".join(x.unique()))
-                            .reset_index()
-                        )
-                        grouped.columns = ["basic_type", "generic_keywords"]
+                    grouped = DataIngestion._build_basic_type_map_df(sheets[cat_sheet], domain)
+                    if grouped is not None:
                         map_path = DataIngestion._get_staged_path(map_name)
                         grouped.to_csv(map_path, index=False, encoding="utf-8")
                         staged_files[map_name] = map_path

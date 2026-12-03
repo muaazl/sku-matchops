@@ -164,6 +164,44 @@ class TestRulesEngineOrchestrator(unittest.TestCase):
         self.assertEqual(result["rules_applied"][1]["rule_id"], "R_BASIC_TYPE_01")
         self.assertEqual(result["rules_applied"][1]["change"], "Basic Type changed to 'Tub'")
 
+    def test_rule_evaluation_service_generic_keywords_actions_and_rerun(self):
+        from backend.services.rule_evaluation_service import (
+            apply_rule_actions,
+            evaluate_single_condition,
+            rerun_rules_locally,
+        )
+
+        rec = {"sku_name": "Prawn Pizza", "generic_keywords": "Pizza, Snacks"}
+        self.assertTrue(
+            evaluate_single_condition(
+                {"condition_type": "generic_keywords_contains", "value": "pizza", "negate": False},
+                rec,
+            )
+        )
+        add_changes = apply_rule_actions(
+            {
+                "actions": [
+                    {"action_type": "add_generic_keyword", "value": "Seafood"},
+                    {"action_type": "remove_generic_keyword", "value": "Snacks"},
+                ]
+            },
+            rec,
+        )
+        self.assertEqual(rec["generic_keywords"], ["Pizza", "Seafood"])
+        self.assertEqual(len(add_changes), 2)
+
+        with patch("backend.repositories.rule_repository.fetch_active_rules", return_value=[]):
+            rerun = rerun_rules_locally(
+                sku_name="Prawn Pizza",
+                domain="food",
+                basic_type="Pizza",
+                generic_keywords="Pizza, Seafood",
+                region="Western",
+                price=1500.0,
+            )
+        self.assertEqual(rerun["suggested_basic_type"], "Pizza")
+        self.assertEqual(rerun["suggested_region"], "Western")
+
 
 if __name__ == "__main__":
     unittest.main()

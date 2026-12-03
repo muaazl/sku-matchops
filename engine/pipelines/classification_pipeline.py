@@ -977,6 +977,12 @@ class DomainStrategy:
     def filter_final_trained_generic_keywords(
         trained_generic_keywords: list, allowed_generic_keywords_lower: set
     ) -> list:
+        if allowed_generic_keywords_lower:
+            return [
+                t
+                for t in trained_generic_keywords
+                if t.lower().strip() in allowed_generic_keywords_lower
+            ]
         return trained_generic_keywords
 
 
@@ -1055,18 +1061,6 @@ class FoodStrategy(DomainStrategy):
     ) -> bool:
         return tag_lower in allowed_generic_keywords_lower and score >= config.RERANKER_THRESHOLD
 
-    @staticmethod
-    def filter_final_trained_generic_keywords(
-        trained_generic_keywords: list, allowed_generic_keywords_lower: set
-    ) -> list:
-        if allowed_generic_keywords_lower:
-            return [
-                t
-                for t in trained_generic_keywords
-                if t.lower().strip() in allowed_generic_keywords_lower
-            ]
-        return trained_generic_keywords
-
 
 class MarketStrategy(DomainStrategy):
     @staticmethod
@@ -1126,18 +1120,6 @@ class MarketStrategy(DomainStrategy):
             return tag_lower in allowed_generic_keywords_lower and score >= config.RERANKER_THRESHOLD
         return score >= config.RERANKER_THRESHOLD
 
-    @staticmethod
-    def filter_final_trained_generic_keywords(
-        trained_generic_keywords: list, allowed_generic_keywords_lower: set
-    ) -> list:
-        if allowed_generic_keywords_lower:
-            return [
-                t
-                for t in trained_generic_keywords
-                if t.lower().strip() in allowed_generic_keywords_lower
-            ]
-        return trained_generic_keywords
-
 
 def get_strategy(domain: str) -> DomainStrategy:
     if domain == "food":
@@ -1145,6 +1127,32 @@ def get_strategy(domain: str) -> DomainStrategy:
     if domain == "market":
         return MarketStrategy()
     return DomainStrategy()
+
+
+def match_literal_generic_keywords(
+    sku_name_lower: str,
+    allowed_generic_keywords_for_basic_type: list | None,
+    basic_type_generic_keywords_map: dict,
+) -> list[str]:
+    """Returns allowed (or known) generic keywords matched literally in `sku_name_lower`."""
+    if allowed_generic_keywords_for_basic_type:
+        generic_keywords_map = {
+            kw.lower().strip(): kw
+            for kw in allowed_generic_keywords_for_basic_type
+            if kw.strip()
+        }
+    else:
+        generic_keywords_map = {}
+        for kw_list in basic_type_generic_keywords_map.values():
+            for kw in kw_list:
+                clean = kw.lower().strip()
+                if clean and clean not in generic_keywords_map:
+                    generic_keywords_map[clean] = kw
+    generic_keywords_pool = list(generic_keywords_map.keys())
+    if not generic_keywords_pool:
+        return []
+    pattern = _get_generic_keywords_regex(tuple(generic_keywords_pool))
+    return [generic_keywords_map[m.group(1)] for m in pattern.finditer(sku_name_lower)]
 
 
 def tag_all_skus(
@@ -1291,31 +1299,13 @@ def tag_all_skus(
                 guaranteed.append(basic_type)
 
         sku_name_lower = (sku_names[i] or "").lower()
-        if allowed_generic_keywords_for_basic_type:
-            generic_keywords_pool = [
-                kw.lower().strip() for kw in allowed_generic_keywords_for_basic_type if kw.strip()
-            ]
-            generic_keywords_map = {
-                kw.lower().strip(): kw
-                for kw in allowed_generic_keywords_for_basic_type
-                if kw.strip()
-            }
-        else:
-            generic_keywords_map = {}
-            for kw_list in basic_type_generic_keywords_map.values():
-                for kw in kw_list:
-                    clean = kw.lower().strip()
-                    if clean and clean not in generic_keywords_map:
-                        generic_keywords_map[clean] = kw
-            generic_keywords_pool = list(generic_keywords_map.keys())
-
-        if generic_keywords_pool:
-            pattern = _get_generic_keywords_regex(tuple(generic_keywords_pool))
-            for match in pattern.finditer(sku_name_lower):
-                matched_kw_lower = match.group(1)
-                original_kw = generic_keywords_map[matched_kw_lower]
-                if original_kw not in guaranteed:
-                    guaranteed.append(original_kw)
+        for original_kw in match_literal_generic_keywords(
+            sku_name_lower,
+            allowed_generic_keywords_for_basic_type,
+            basic_type_generic_keywords_map,
+        ):
+            if original_kw not in guaranteed:
+                guaranteed.append(original_kw)
 
         search_allowed_tags, early_return = strategy.filter_search_tags(
             allowed_generic_keywords_for_basic_type, trained_conf, trained_source, guaranteed

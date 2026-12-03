@@ -340,3 +340,35 @@ def test_upload_never_persists_or_surfaces_in_db_and_frontend_apis(pg, monkeypat
     finally:
         with pg.begin() as conn:
             conn.execute(text("TRUNCATE processed_skus, jobs, batches, api_requests CASCADE"))
+
+
+def test_catalog_sync_builds_mappings_and_dictionary_counts(monkeypatch):
+    import pandas as pd
+
+    from backend.services import catalog_sync_service
+
+    saved_maps = []
+    saved_counts = []
+    monkeypatch.setattr(
+        "backend.repositories.catalog_repository.replace_basic_type_generic_keywords_mappings",
+        lambda domain, inserts: saved_maps.append((domain, inserts)),
+    )
+    monkeypatch.setattr(
+        "backend.repositories.catalog_repository.update_dictionary_catalog_counts",
+        lambda domain, gk, bt, cat, br: saved_counts.append((domain, dict(gk), dict(bt), dict(cat), dict(br))),
+    )
+
+    df = pd.DataFrame(
+        [
+            {"basic_type": "Milk", "generic_keywords": "Dairy, Fresh Milk", "category": "Dairy", "brand": "Anchor"},
+            {"basic_type": "", "generic_keywords": "nan", "category": "", "brand": ""},
+        ]
+    )
+    res = catalog_sync_service.sync_basic_type_generic_keywords_map_to_database("market", cat_df=df)
+    assert res == {"Milk": ["Dairy", "Fresh Milk"]}
+    assert len(saved_maps) == 1
+
+    catalog_sync_service.compute_and_store_dictionary_counts("market", cat_df=df)
+    assert saved_counts[0][1]["dairy"] == 1
+    assert saved_counts[0][2]["milk"] == 1
+    assert saved_counts[0][4]["anchor"] == 1

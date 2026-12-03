@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Alert,
   Box,
   Button,
   Chip,
@@ -30,6 +29,7 @@ import { MatchSourcePieChart } from '../components/charts/MatchSourcePieChart';
 import { RegionDistributionChart } from '../components/charts/RegionDistributionChart';
 import { VolumeTrendChart } from '../components/charts/VolumeTrendChart';
 import { EmptyState } from '../components/common/EmptyState';
+import { ErrorAlert } from '../components/common/ErrorAlert';
 import { PageContainer } from '../components/common/PageContainer';
 import { PageHeader } from '../components/common/PageHeader';
 import { SectionCard } from '../components/common/SectionCard';
@@ -104,24 +104,15 @@ export default function Dashboard() {
 
       <Stack spacing={3}>
         {(statsError || tagError) && (
-          <Alert
-            severity="error"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => {
-                  if (statsError) refetchStats();
-                  if (tagError) refetchTags();
-                }}
-              >
-                Retry
-              </Button>
-            }
-          >
-            Failed to load dashboard metrics:{' '}
-            {statsErrorObj?.message || tagErrorObj?.message || 'Unexpected server error.'}
-          </Alert>
+          <ErrorAlert
+            error={statsErrorObj || tagErrorObj}
+            fallbackMessage="Failed to load dashboard metrics."
+            onRetry={() => {
+              if (statsError) refetchStats();
+              if (tagError) refetchTags();
+            }}
+            sx={{ mb: 0 }}
+          />
         )}
 
         <Grid container spacing={3}>

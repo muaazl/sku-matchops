@@ -3,6 +3,18 @@ import PropTypes from 'prop-types';
 import { Button, Chip, CircularProgress } from '@mui/material';
 import { CheckCircle, PlayArrow } from '@mui/icons-material';
 
+const SHARED_CONTROL_SX = {
+  boxSizing: 'border-box',
+  height: 36,
+  minHeight: 36,
+  minWidth: 172,
+  borderRadius: '6px',
+  fontSize: '0.875rem',
+  fontWeight: 600,
+  lineHeight: 1.4,
+  whiteSpace: 'nowrap',
+};
+
 export function ModelStatusButton({ isLoading, isLoaded, onLoadModels }) {
   if (isLoading) {
     return (
@@ -13,7 +25,7 @@ export function ModelStatusButton({ isLoading, isLoaded, onLoadModels }) {
         label="Loading Models…"
         color="primary"
         variant="filled"
-        sx={{ fontWeight: 600, borderRadius: '6px', height: 32, px: 0.5 }}
+        sx={SHARED_CONTROL_SX}
       />
     );
   }
@@ -27,9 +39,7 @@ export function ModelStatusButton({ isLoading, isLoaded, onLoadModels }) {
         color="success"
         variant="outlined"
         sx={{
-          fontWeight: 600,
-          borderRadius: '6px',
-          height: 32,
+          ...SHARED_CONTROL_SX,
           borderColor: 'success.main',
           color: 'success.main',
         }}
@@ -43,12 +53,12 @@ export function ModelStatusButton({ isLoading, isLoaded, onLoadModels }) {
       size="small"
       color="primary"
       onClick={onLoadModels}
-      startIcon={<PlayArrow sx={{ fontSize: 14 }} aria-hidden="true" />}
+      startIcon={<PlayArrow sx={{ fontSize: 16 }} aria-hidden="true" />}
       sx={{
+        ...SHARED_CONTROL_SX,
+        px: 1.5,
+        py: 0,
         textTransform: 'none',
-        fontWeight: 600,
-        borderRadius: '6px',
-        minHeight: 36,
         boxShadow: 'none',
         '&:hover': { boxShadow: 'none' },
       }}
